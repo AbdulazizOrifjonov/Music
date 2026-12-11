@@ -1,0 +1,17 @@
+# Serverda ishga tushirish:  docker compose up -d --build
+# Loglarni ko'rish:          docker compose logs -f
+services:
+  bot:
+    build: .
+    image: hammasi-bittada-bot
+    container_name: hammasi-bittada-bot
+    restart: unless-stopped  # server qayta yonsa yoki bot yiqilsa, o'zi qayta ishga tushadi
+    env_file: .env           # BOT_TOKEN va boshqa sozlamalar (obrazga kirmaydi)
+    volumes:
+      - ./data:/app/data     # baza va uning zaxira nusxalari (data/backups)
+      - ./logs:/app/logs     # bot.log
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

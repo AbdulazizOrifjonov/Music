@@ -1,0 +1,11 @@
+# Har bosqichda kerakli kutubxonalar shu yerga qo'shib boriladi.
+aiogram==3.34.0
+aiosqlite==0.22.1
+pydantic-settings==2.16.4
+# yt-dlp: [default] — YouTube uchun yt-dlp-ejs va boshqalar; [curl-cffi] — Instagram/TikTok uchun.
+# Saytlar o'zgarib turadi: yt-dlp va gallery-dl'ni tez-tez yangilab turish kerak (8-bosqichda avtomatlashtiramiz).
+yt-dlp[default,curl-cffi]==2026.12.6
+gallery-dl==1.32.22
+shazamio==0.9.0
+lyricsgenius==3.19.0
+google-genai==3.8.0

@@ -1,0 +1,29 @@
+# Maxfiy sozlamalar — hech qachon GitHub'ga chiqmasin
+.env
+.env.*
+!.env.example
+
+# Python muhiti va keshlar
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Baza, cookie, kalitlar, vaqtinchalik fayllar va loglar
+data/
+tmp/
+*.log
+logs/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+*cookies*.txt
+*.key
+*.pem
+
+# Eski kod va arxiv nusxalari
+backup/
+server-backups/
+*.tar.gz
+*.zip

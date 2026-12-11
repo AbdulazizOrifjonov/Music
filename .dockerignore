@@ -1,0 +1,22 @@
+# Obrazga faqat kod kiradi. Maxfiy .env, baza va vaqtinchalik fayllar kirmaydi.
+.env
+.env.*
+!.env.example
+.venv
+.git
+data
+logs
+tmp
+backup
+server-backups
+tests
+.pytest_cache
+**/__pycache__
+*.db
+*.db-shm
+*.db-wal
+*cookies*.txt
+*.key
+*.pem
+*.tar.gz
+*.zip

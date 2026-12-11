@@ -1,0 +1,80 @@
+"""Sozlamalarni .env faylidan o'qish va tekshirish."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+ENV_FILE = BASE_DIR / ".env"
+
+# BotFather tokeni shunday ko'rinadi: 123456789:AAH...(30+ belgi)
+TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=ENV_FILE,
+        env_file_encoding="utf-8-sig",  # Bloknot qo'shadigan BOM belgisi ham o'qiladi
+        env_ignore_empty=True,  # "ADMIN_ID=" kabi bo'sh qatorlar standart qiymatni oladi
+        extra="ignore",
+    )
+
+    bot_token: SecretStr
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = ""
+    admin_id: int | None = None
+    # Telegram oddiy Bot API orqali bot 50 MB dan katta fayl yubora olmaydi.
+    max_file_mb: int = Field(50, ge=1, le=50)
+    max_parallel: int = Field(2, ge=1, le=10)
+    # Qo'shiq ro'yxati chiqqanda (yoki video yuborilgach) shuncha qo'shiq fonda yuklab qo'yiladi:
+    # raqam bosilganda darhol yuboriladi. 0 — o'chiq.
+    prefetch_count: int = Field(3, ge=0, le=5)
+    # Yopiq ombor kanali: oldindan yuklangan qo'shiqlar shu yerga yuboriladi, Telegram ularni eslab qoladi
+    # va raqam bosilganda ~0.3–1 s da yuboradi. Yozilmasa — kanalsiz ishlaydi.
+    storage_chat_id: int | None = None
+    # Bot uchun ochilgan alohida Instagram akkauntining cookie fayli (Netscape formatida, masalan
+    # data/instagram_cookies.txt). Instagram postni akkauntsiz bermasa — shu bilan yana bir marta urinadi.
+    # Yozilmasa — faqat akkauntsiz ishlaydi. Faylning ichi botda o'qilmaydi va logga chiqmaydi.
+    instagram_cookies: Path | None = None
+    default_tz: str = "Asia/Tashkent"
+    db_path: Path = BASE_DIR / "data" / "bot.db"
+    log_file: Path = BASE_DIR / "logs" / "bot.log"  # xatolarni keyin o'qish uchun
+    tmp_dir: Path = BASE_DIR / "tmp"  # vaqtinchalik fayllar; bot ishga tushganda tozalanadi
+
+    @field_validator("bot_token")
+    @classmethod
+    def _check_token(cls, value: SecretStr) -> SecretStr:
+        token = value.get_secret_value().strip()
+        if not TOKEN_RE.match(token):
+            # Tokenning o'zi xato matniga qo'shilmaydi.
+            raise ValueError("token ko'rinishi noto'g'ri")
+        return SecretStr(token)
+
+    @field_validator("instagram_cookies")
+    @classmethod
+    def _relative_to_project(cls, value: Path | None) -> Path | None:
+        # "data/instagram_cookies.txt" — loyiha papkasiga nisbatan (bot qayerdan yoqilishidan qat'i nazar).
+        return value if value is None or value.is_absolute() else BASE_DIR / value
+
+
+def load_settings() -> Settings:
+    """Sozlamalarni o'qiydi. Xato bo'lsa, tushunarli xabar bilan to'xtaydi."""
+    try:
+        return Settings()
+    except ValidationError as exc:
+        lines = []
+        # include_input=False: kiritilgan qiymat (masalan, token) xabarga tushmaydi.
+        for err in exc.errors(include_input=False, include_url=False):
+            name = str(err["loc"][0]).upper() if err["loc"] else "?"
+            reason = "yozilmagan" if err["type"] == "missing" else err["msg"]
+            lines.append(f"  - {name}: {reason}")
+        hint = (
+            "'.env' fayli topilmadi: '.env.example' dan nusxa olib, '.env' deb saqlang."
+            if not ENV_FILE.exists()
+            else "'.env' faylini '.env.example' ga qarab to'g'rilang."
+        )
+        raise SystemExit("❌ Sozlamalarda xato:\n" + "\n".join(lines) + "\n" + hint) from None
