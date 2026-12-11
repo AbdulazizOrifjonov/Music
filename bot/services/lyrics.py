@@ -36,6 +36,7 @@ MAX_RESULTS = 10  # qo'shiq variantlari va matndan topilgan qo'shiqlar
 MAX_GUESSES = 3
 MIN_MATCH = 0.6  # qidirilgan so'zlarning kamida 60% i qo'shiqda topilgan bo'lsin
 SEARCH_TIMEOUT = 8  # soniya, har bir manba uchun (odatda 1–2 s)
+YT_DESC_TIMEOUT = 4  # soniya: YouTube video izohini o'qish (tezroq uziladi)
 YT_SEARCH_TIMEOUT = 15  # soniya: YouTube qidiruvi sekin internetda ~8–12 s olishi mumkin
 FAST_ANSWER = 2.0  # soniya: shu vaqtda natija bo'lsa, sekin manba (odatda Genius, ~1.8 s) kutilmaydi
 GEMINI_TIMEOUT_MS = 30_000
@@ -478,6 +479,20 @@ class LrclibLyrics:
                 continue
             if _song_matches(artist, title, item.get("artistName") or "", item.get("trackName") or ""):
                 return text
+        # Shazam remix/cover ijrochisini berganda (masalan, "Amr Azeez — Tamally Maak"):
+        # ko'p so'zli aniq qo'shiq nomi bo'yicha qidiramiz.
+        title_words = _match_words(clean_title or title)
+        if len(title_words) >= 2:
+            by_title = self._get_json("search", {"track_name": clean_title or title})
+            if isinstance(by_title, list):
+                for item in by_title:
+                    if not isinstance(item, dict):
+                        continue
+                    text = _plain_from_lrclib(item)
+                    if not text or len(text) < 100:
+                        continue
+                    if _match_words(item.get("trackName") or "") == title_words:
+                        return text
         return None
 
     async def lyrics(self, artist: str, title: str) -> str | None:
@@ -605,7 +620,7 @@ def _yt_description(vid: str) -> str:
         watch_url(vid),
         headers={"User-Agent": "Mozilla/5.0", "Accept-Language": "en-US,en;q=0.9"},
     )
-    with urllib.request.urlopen(request, timeout=SEARCH_TIMEOUT) as resp:
+    with urllib.request.urlopen(request, timeout=YT_DESC_TIMEOUT) as resp:
         html = resp.read().decode("utf-8", "ignore")
     match = _YT_SHORT_DESC.search(html)
     if not match:
@@ -640,11 +655,13 @@ class YoutubeLyrics:
                 if vid and vid not in seen and _song_matches(artist, title, "", video.title):
                     seen.add(vid)
                     vids.append(vid)
-                    if len(vids) >= 5:
+                    if len(vids) >= 3:
                         break
             if not vids:
                 continue
-            descs = await asyncio.gather(*(_safely("YouTube (matn)", _yt_description, vid) for vid in vids))
+            descs = await asyncio.gather(
+                *(_safely("YouTube (matn)", _yt_description, vid, timeout=YT_DESC_TIMEOUT + 1) for vid in vids)
+            )
             for desc in descs:
                 if desc and (text := extract_youtube_lyrics(desc)):
                     return text
@@ -679,9 +696,18 @@ class LyricsFinder:
         return []
 
     async def song_lyrics(self, artist: str, title: str) -> str | None:
-        """Qo'shiqning matnini manbalardan navbat bilan qidiradi (LRCLIB, zaxira: Genius)."""
-        for source in self.text_sources:
-            text = await source.lyrics(artist, title)
-            if text:
+        """Qo'shiqning matnini qidiradi: tezkor matn manbalari (LRCLIB + Genius) bir vaqtda, zaxira — YouTube."""
+        fast = [s for s in self.text_sources if not isinstance(s, YoutubeLyrics)]
+        slow = [s for s in self.text_sources if isinstance(s, YoutubeLyrics)]
+        if len(fast) > 1:
+            results = await asyncio.gather(*(s.lyrics(artist, title) for s in fast))
+            for text in results:
+                if text:
+                    return text
+        elif fast:
+            if text := await fast[0].lyrics(artist, title):
+                return text
+        for source in slow:
+            if text := await source.lyrics(artist, title):
                 return text
         return None

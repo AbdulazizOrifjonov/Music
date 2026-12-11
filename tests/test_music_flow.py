@@ -855,3 +855,27 @@ async def test_shazam_card_prefetches_first_variant(tg, fake_dl):
     await tg.send_file("audio")
     await wait_prefetch(fake_dl)
     assert fake_dl.audio_calls == ["https://www.youtube.com/watch?v=AAAAAAAAAA1"]
+
+
+async def test_lyrics_button_uses_alternate_artist_from_card_tracks(tg):
+    await choose(tg)
+    called = []
+
+    async def fake_lyrics(artist, title):
+        called.append((artist, title))
+        return "Tamally Maak lyrics" if artist == "Amr Diab" else None
+
+    tg.lyrics_finder.song_lyrics = fake_lyrics
+    card = Message(
+        message_id=999, date=datetime.now(UTC), chat=Chat(id=USER_ID, type="private"),
+        from_user=User(id=1, is_bot=True, first_name="Bot"),
+        text=(
+            "🎵 Amr Azeez — Tamally Maak\n\n"
+            "1. Amr Diab - Tamally Maak (Dim Zach edit) 6:00\n"
+            "2. @AmrDiab - Tamally Maak | Official Music Video 4:20\n\n"
+            "@TestBot orqali topildi 🚀"
+        ),
+    )
+    await tg.press("tr:l:AAAAAAAAAA1", window=card)
+    assert called == [("Amr Azeez", "Tamally Maak"), ("Amr Diab", "Tamally Maak")]
+    assert "Tamally Maak lyrics" in tg.calls[1].text

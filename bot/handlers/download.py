@@ -31,16 +31,16 @@ router = Router(name="download")
 ERROR_KINDS = {"private", "hidden", "blocked", "unreachable", "not_found", "no_media", "live", "playlist", "too_big", "timeout", "failed"}
 # Vaqtinchalik xatolar (sayt javob bermadi, vaqtincha chekladi): shuncha soniyadan keyin yana urinamiz.
 RETRY_KINDS = {"timeout", "failed", "blocked"}
-RETRY_DELAYS = (10, 30)  # jami 3 ta urinish
+RETRY_DELAYS = (4, 10)  # jami 3 ta urinish
 RETRY_MAX_ATTEMPT = 180  # soniya: urinishning o'zi shundan uzoq cho'zilgan bo'lsa, qayta urinilmaydi
 
 
 class _Failed(Exception):
     """Yuklanmadi: xato turi va holat xabari (qayta urinishda yoki xato matni uchun ishlatiladi)."""
 
-    def __init__(self, kind: str, status: Message | None) -> None:
+    def __init__(self, kind: str, status: Message | None, detail: str = "") -> None:
         super().__init__(kind)
-        self.kind, self.status = kind, status
+        self.kind, self.status, self.detail = kind, status, detail
 
 
 def error_text(lang: str | None, kind: str, settings: Settings) -> str:
@@ -125,8 +125,9 @@ async def deliver(
                 return await _deliver_fresh(bot, chat_id, status, url, res, lang, db, settings, downloader, queue,
                                             preparer, reply_to, song_card)
             except _Failed as exc:
-                kind, status = exc.kind, exc.status
+                kind, status, detail = exc.kind, exc.status, exc.detail
             if (kind not in RETRY_KINDS or attempt == total
+                    or (kind == "blocked" and "not a bot" in detail.lower())
                     or time.monotonic() - started > RETRY_MAX_ATTEMPT):
                 break
             # Jim: odamga sanoq ko'rsatilmaydi ("2/3" yo'q), ⏳ o'z joyida turadi. Faqat logga yoziladi.
@@ -192,7 +193,7 @@ async def _deliver_fresh(
                                         await video_markup(bot, lang), localize=_localizer(downloader, workdir))
             _log_timing(url, started, prepared)
     except DownloadError as exc:
-        raise _Failed(exc.kind, await waiting) from None
+        raise _Failed(exc.kind, await waiting, exc.detail) from None
     except TelegramEntityTooLarge:
         raise _Failed("too_big", await waiting) from None
     except Exception:
@@ -249,7 +250,7 @@ async def _download_and_send(
             _log_timing(url, started, prepared)
             await preparer.keep_sound(sent, result.files)  # fayl hali shu yerda: Shazam uchun ovozi qoladi
     except DownloadError as exc:
-        raise _Failed(exc.kind, status) from None
+        raise _Failed(exc.kind, status, exc.detail) from None
     except TelegramEntityTooLarge:
         raise _Failed("too_big", status) from None
     except Exception:

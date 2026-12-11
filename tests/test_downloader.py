@@ -1493,3 +1493,55 @@ async def test_certificate_error_is_not_retried(tmp_path, fake_ydl):
         await Downloader(tmp_path, 50 * MB).direct("https://www.instagram.com/reel/a/")
     assert err.value.kind == "unreachable" and len(fake_ydl.made) == 1
     assert time.monotonic() - started < 2
+
+
+async def test_audio_falls_back_to_default_pool_and_skips_deleted(tmp_path, monkeypatch):
+    import yt_dlp
+
+    d = Downloader(tmp_path, 50 * MB)
+    pools = []
+
+    def fake(url, workdir, pool):
+        pools.append(pool)
+        if pool is d._audio_pool:
+            raise yt_dlp.utils.DownloadError("ERROR: [youtube] x: Requested format is not available")
+        (workdir / "audio.m4a").write_bytes(b"ok")
+        return {"title": "Song", "channel": "Ch", "duration": 60.0}
+
+    monkeypatch.setattr(dl, "_download_audio", fake)
+    monkeypatch.setattr(dl, "_save_thumbnail", lambda vid, target: False)
+    song = await d.audio("https://www.youtube.com/watch?v=AAAAAAAAAA1", tmp_path)
+    assert song.path.name == "audio.m4a"
+    assert pools == [d._audio_pool, d._audio_fallback_pool]
+
+    pools.clear()
+
+    def missing(url, workdir, pool):
+        pools.append(pool)
+        raise yt_dlp.utils.DownloadError("ERROR: [youtube] x: Video unavailable")
+
+    monkeypatch.setattr(dl, "_download_audio", missing)
+    with pytest.raises(DownloadError) as err:
+        await d.audio("https://www.youtube.com/watch?v=AAAAAAAAAA1", tmp_path)
+    assert err.value.kind == "not_found" and pools == [d._audio_pool]
+
+
+async def test_youtube_download_falls_back_from_visionos_to_default(tmp_path, monkeypatch, no_probe):
+    d = Downloader(tmp_path / "tmp", 50 * MB)
+    d.clean_tmp()
+    seen = []
+
+    async def fake(cmd, args, timeout, check=True):
+        seen.append(list(args))
+        if len(seen) == 1:
+            raise DownloadError("blocked", "HTTP Error 403: Forbidden")
+        target = Path(args[args.index("-o") + 1].replace("%(autonumber)02d", "01").replace("%(ext)s", "mp4"))
+        target.write_bytes(b"ok")
+        return "RES 1280 720\n" + json.dumps({"filepath": str(target), "title": "T", "duration": 5}), ""
+
+    monkeypatch.setattr(dl, "run_tool", fake)
+    async with d.job_dir() as work:
+        result = await d.download("https://youtu.be/abc", work, 1080)
+    assert len(result.files) == 1 and len(seen) == 2
+    assert any("visionos" in a for a in seen[0])
+    assert not any("visionos" in a for a in seen[1])

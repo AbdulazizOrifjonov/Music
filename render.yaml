@@ -20,4 +20,4 @@ services:
       - key: MAX_PARALLEL
         value: "1"
       - key: PREFETCH_COUNT
-        value: "3"
+        value: "1"

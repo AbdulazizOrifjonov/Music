@@ -44,12 +44,15 @@ COMMON_ARGS = [
     "--socket-timeout", "10",  # javobsiz ulanish tez aniqlanadi
     "--retries", "3",
 ]
+# YouTube uchun JS (deno) talab qilmaydigan tezkor klient (avval shu sinaladi, bo'lmasa standartga qaytadi).
+YOUTUBE_FAST_ARGS = ["--extractor-args", "youtube:player_client=visionos"]
 INFO_TIMEOUT = 90  # soniya
 INFO_ATTEMPT_TIMEOUT = 45  # soniya: yt-dlp -J ning bitta urinishi (odatda 5–10 s), keyin yana bittasi
 # Sifat tugmalari uchun olingan video ma'lumoti shuncha vaqt saqlanadi: yuklashda saytdan qayta
 # so'ralmaydi (YouTube'da ~10 soniya tejaladi). YouTube havolalari bir necha soat amal qiladi.
 INFO_TTL = 20 * 60  # soniya
 DOWNLOAD_TIMEOUT = 600
+AUDIO_TIMEOUT = 60  # soniya: bitta qo'shiqni yuklash (osilib qolsa, tez zaxira klient/variantga o'tadi)
 # Bot ichidagi yt-dlp: bitta urinish shuncha kutadi. Tarmoq xatosi yoki vaqt tugasa — yangi ulanish bilan
 # yana 1 marta (kompyuter uyqudan turganda eski ulanishlar o'lik bo'ladi: 2026-12-10 da 95 s osilib qolgan).
 ATTEMPT_TIMEOUT = 30  # soniya
@@ -62,7 +65,8 @@ CERT_ERRORS = ("certificate verify", "certificate_verify_failed", "certificateve
 BEST_RES = 1080  # video sifati: 1080p gacha, 50 MB ga sig'adigan eng yaxshisi (egasining talabi)
 PREFETCH_TTL = 30 * 60  # soniya: shuncha saqlanadi
 PREFETCH_KEEP = 20  # ko'pi bilan shuncha qo'shiq
-PREFETCH_WAIT = 120  # soniya: raqam bosilganda ayni yuklanayotgan qo'shiqni shuncha kutamiz
+PREFETCH_WAIT = 45  # soniya: raqam bosilganda ayni yuklanayotgan qo'shiqni shuncha kutamiz
+PREFETCH_FAIL_TTL = 120  # soniya: fonda xato bo'lgan qo'shiq darhol qaytadan yuklanmaydi
 STANDARD_RES = (360, 480, 720, 1080)
 MAX_ITEMS = 20  # bitta postdan ko'pi bilan nechta fayl (2 ta albom)
 
@@ -122,8 +126,8 @@ DIRECT_OPTS: dict[str, Any] = {
 }
 
 
-# Ro'yxatdagi qo'shiqning ovozi (YouTube). Bot ichida ishlaydi: alohida jarayonga qaraganda ~5 s tezroq
-# (2026-12-09 da o'lchangan: 7 s va 12 s). M4A (AAC) — Telegram uni musiqa qilib ko'rsatadi.
+# Ro'yxatdagi qo'shiqning ovozi (YouTube). Avval visionos (JS/deno siz: ~5x tezroq va yengilroq),
+# bo'lmasa standart klientga qaytadi. M4A (AAC) — Telegram uni musiqa qilib ko'rsatadi.
 AUDIO_OPTS: dict[str, Any] = {
     "quiet": True,
     "noprogress": True,
@@ -132,10 +136,10 @@ AUDIO_OPTS: dict[str, Any] = {
     "socket_timeout": 10,
     "retries": 3,
     "format": "ba[ext=m4a]/ba[acodec^=mp4a]/ba",
-    # HLS/DASH ro'yxatlari ovoz uchun kerak emas: ~0.5–0.9 s tejaladi (2026-12-10 da o'lchangan).
-    "extractor_args": {"youtube": {"skip": ["hls", "dash"]}},
+    "extractor_args": {"youtube": {"player_client": ["visionos"]}},
     "logger": _YtdlpLog(),
 }
+AUDIO_OPTS_FALLBACK: dict[str, Any] = {k: v for k, v in AUDIO_OPTS.items() if k != "extractor_args"}
 WARM_VIDEO = "https://www.youtube.com/watch?v=jNQXAC9IVRw"  # YouTube'ning eng birinchi videosi: doim ochiq
 MAX_AUDIO_SECONDS = 50 * 60  # 50 daqiqa: 128 kbit/s da ~48 MB — Telegram limitiga sig'adi
 AUDIO_EXT = {".m4a", ".mp3", ".webm", ".opus", ".ogg", ".aac"}
@@ -200,6 +204,22 @@ def is_network_error(text: str) -> bool:
     if any(cert in text for cert in CERT_ERRORS):  # tarmoq filtri: yangi ulanish ham xuddi shunday bo'ladi
         return False
     return any(needle in text for needle in NETWORK_ERRORS)
+
+
+def _need_audio_fallback(exc: Exception) -> bool:
+    """visionos ishlamaganda yoki tarmoq uzilganda standart YouTube klienti bilan qayta urinish kerakmi."""
+    if isinstance(exc, asyncio.TimeoutError):
+        return True
+    text = str(exc).lower()
+    if is_network_error(text):
+        return True
+    return any(needle in text for needle in (
+        "requested format", "no video formats", "not a bot", "http error 403", "forbidden", "unable to extract",
+    ))
+
+
+def _yt_args(url: str, fallback: bool = False) -> list[str]:
+    return [] if fallback or check_link(url).site != "youtube" else YOUTUBE_FAST_ARGS
 
 
 def classify_error(stderr: str) -> str:
@@ -724,7 +744,7 @@ class Downloader:
         self._prefetch_tasks: dict[str, asyncio.Future[None]] = {}
         self._prefetch_running: str | None = None
         self._prefetch_lock = asyncio.Lock()  # fonda bir vaqtda bittadan: zaif kompyuterni band qilmaslik uchun
-        # True qaytarsa (masalan, navbatda odamlar kutyapti), oldindan yuklash o'tkazib yuboriladi.
+        self._prefetch_failed: dict[str, tuple[str, float]] = {}  # vid -> (kind, qachon)
         self._ydl_used = 0.0
         # Instagram uchun yt-dlp bot ichida ishlaydi va sessiyani saqlaydi: har safar dasturni
         # qayta ishga tushirish (~3.5 s) va Instagram'ga qayta ulanish (~1 s) kerak bo'lmaydi.
@@ -739,6 +759,9 @@ class Downloader:
         self._reach: dict[str, tuple[bool, float]] = {}  # sayt -> (ochiqmi, qachon tekshirilgan)
         # Pleyer keshi vaqtinchalik papkada: bot har yoqilganda tozalanadi (eski fayllar to'planmaydi).
         self._audio_pool = YdlPool({**AUDIO_OPTS, "max_filesize": max_bytes, "cachedir": str(tmp_dir / "yt-cache")})
+        self._audio_fallback_pool = YdlPool(
+            {**AUDIO_OPTS_FALLBACK, "max_filesize": max_bytes, "cachedir": str(tmp_dir / "yt-cache")}
+        )
         if not _enable_player_cache():
             logger.warning("yt-dlp pleyer keshi topilmadi: qo'shiq yuklash sekinroq bo'ladi (~4 s)")
 
@@ -795,15 +818,14 @@ class Downloader:
         )
 
     async def _download_audio_retrying(self, url: str, workdir: Path) -> dict[str, Any]:
-        """Tarmoq xatosida yangi yt-dlp obyekti (yangi ulanish) bilan yana 1 marta urinadi."""
-        for attempt in (1, 2):
+        """Avval tezkor visionos klientida, xato/tarmoq uzilishida standart klient bilan qayta urinadi."""
+        for attempt, pool in ((1, self._audio_pool), (2, self._audio_fallback_pool)):
             try:
-                return await asyncio.wait_for(
-                    asyncio.to_thread(_download_audio, url, workdir, self._audio_pool), DOWNLOAD_TIMEOUT)
-            except yt_dlp.utils.DownloadError as exc:
-                if attempt == 2 or not is_network_error(str(exc)):
+                return await asyncio.wait_for(asyncio.to_thread(_download_audio, url, workdir, pool), AUDIO_TIMEOUT)
+            except (asyncio.TimeoutError, yt_dlp.utils.DownloadError) as exc:
+                if attempt == 2 or not _need_audio_fallback(exc):
                     raise
-                logger.warning("Qo'shiq: tarmoq xatosi, yangi ulanish bilan qayta urinaman: %s", str(exc)[-300:])
+                logger.info("Qo'shiq: zaxira klient bilan qayta urinaman (%s)", str(exc)[-200:])
                 for leftover in workdir.glob("audio.*"):
                     leftover.unlink(missing_ok=True)
         raise AssertionError("unreachable")
@@ -831,14 +853,28 @@ class Downloader:
                 folder.mkdir(parents=True, exist_ok=True)
                 song = await self.audio(f"https://www.youtube.com/watch?v={vid}", folder)
             except Exception as exc:  # noqa: BLE001 — fonda: xato bo'lsa, raqam bosilganda oddiy yuklanadi
-                logger.info("Oldindan yuklanmadi (%s): %s", vid, getattr(exc, "kind", type(exc).__name__))
+                kind = getattr(exc, "kind", type(exc).__name__)
+                self._prefetch_failed[vid] = (str(kind), time.monotonic())
+                logger.info("Oldindan yuklanmadi (%s): %s", vid, kind)
                 shutil.rmtree(folder, ignore_errors=True)
                 return
             finally:
                 self._prefetch_running = None
+            self._prefetch_failed.pop(vid, None)
             self._ready[vid] = (song, time.monotonic())
             logger.info("Oldindan yuklandi: %s, %.1f s", vid, time.monotonic() - started)
             self._forget_old()
+
+    def recent_prefetch_error(self, vid: str) -> str | None:
+        """Shu qo'shiq yaqinda fonda yuklanmay qolgan bo'lsa — xato turi, aks holda None."""
+        failed = self._prefetch_failed.get(vid)
+        if failed is None:
+            return None
+        kind, at = failed
+        if time.monotonic() - at > PREFETCH_FAIL_TTL:
+            self._prefetch_failed.pop(vid, None)
+            return None
+        return kind
 
     def _forget_old(self) -> None:
         now = time.monotonic()
@@ -909,14 +945,16 @@ class Downloader:
         return info
 
     async def _info_json(self, url: str) -> str:
-        """yt-dlp -J. Javob kelmasa yoki tarmoq xatosi bo'lsa — yana 1 marta (masalan, kompyuter uyqudan
-        endi turgan, internet hali ulanmagan: 2026-12-10 da 95 s kutib xato bergan)."""
+        """yt-dlp -J. YouTube'da avval visionos (deno siz), bo'lmasa standart klient bilan urinamiz."""
+        is_yt = check_link(url).site == "youtube"
         for attempt in (1, 2):
             try:
-                out, _ = await run_tool(YTDLP, [*COMMON_ARGS, "-J", url], INFO_ATTEMPT_TIMEOUT)
+                args = [*COMMON_ARGS, *_yt_args(url, fallback=(attempt == 2)), "-J", url]
+                out, _ = await run_tool(YTDLP, args, INFO_ATTEMPT_TIMEOUT)
                 return out
             except DownloadError as exc:
-                if attempt == 2 or not (exc.kind == "timeout" or is_network_error(exc.detail)):
+                retry_yt = is_yt and exc.kind in ("blocked", "failed", "not_found")
+                if attempt == 2 or not (exc.kind == "timeout" or is_network_error(exc.detail) or retry_yt):
                     raise
                 logger.warning("Video ma'lumoti olinmadi (%s), qayta urinaman", exc.kind)
         raise AssertionError("unreachable")
@@ -1239,10 +1277,12 @@ class Downloader:
         """
         res = max_res
         saved_info = self._fresh_info(url)
+        fallback_client = False
         while True:
             source = ["--load-info-json", str(saved_info)] if saved_info else [url]
             args = [
                 *COMMON_ARGS,
+                *_yt_args(url, fallback=fallback_client),
                 "--playlist-items", "1:10",
                 "-f", "bv*+ba/b",
                 # Sifat, keyin iPhone'da ham ochiladigan H.264 + AAC, MP4 afzal.
@@ -1260,14 +1300,20 @@ class Downloader:
                 with self._cookie_copy(cookies) as account:
                     out, err = await run_tool(YTDLP, [*account, *args], DOWNLOAD_TIMEOUT)
             except DownloadError as exc:
-                if saved_info is None or exc.kind == "timeout":
-                    raise
-                # Saqlangan ma'lumot eskirgan bo'lishi mumkin: linkning o'zidan qayta urinamiz.
-                logger.info("Saqlangan video ma'lumoti ishlamadi (%s), linkdan qayta yuklayman", exc.kind)
-                saved_info.unlink(missing_ok=True)
-                saved_info = None
-                self._empty(workdir)
-                continue
+                if saved_info is not None and exc.kind != "timeout":
+                    # Saqlangan ma'lumot eskirgan bo'lishi mumkin: linkning o'zidan qayta urinamiz.
+                    logger.info("Saqlangan video ma'lumoti ishlamadi (%s), linkdan qayta yuklayman", exc.kind)
+                    saved_info.unlink(missing_ok=True)
+                    saved_info = None
+                    self._empty(workdir)
+                    continue
+                if not fallback_client and check_link(url).site == "youtube" and exc.kind in (
+                        "blocked", "failed", "not_found"):
+                    logger.info("YouTube video: zaxira klient bilan qayta urinaman (%s)", exc.kind)
+                    fallback_client = True
+                    self._empty(workdir)
+                    continue
+                raise
             entries = [json.loads(line) for line in out.splitlines() if line.startswith("{")]
             selected = sum(1 for line in out.splitlines() if line.startswith("RES "))
             chosen = _chosen_res(out)

@@ -320,3 +320,11 @@ async def test_unreachable_site_is_explained(tg, fake_dl):
     fake_dl.error = DownloadError("unreachable")
     await tg.send("https://www.tiktok.com/t/ZPNEMDkDd/")
     assert tg.calls[-1].text.startswith("🚫 Bu sayt botning internetida ochilmayapti")
+
+
+async def test_not_a_bot_block_does_not_waste_time_retrying(tg, fake_dl):
+    await choose(tg)
+    fake_dl.error = DownloadError("blocked", "ERROR: [youtube] x: Sign in to confirm you're not a bot")
+    await tg.send("https://youtube.com/shorts/MK8O1Qtf59I")
+    assert len(fake_dl.calls) == 1
+    assert tg.calls[-1].text == t("uz", "err_blocked")

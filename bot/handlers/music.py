@@ -42,8 +42,8 @@ from bot.keyboards import (
 from bot.services.downloader import AudioFile, DownloadError, Downloader
 from bot.services.limits import UserLimits
 from bot.services.lyrics import (
-    MAX_SEARCH, PAGE_SIZE, LyricsFinder, SongHit, YoutubeSearch, YoutubeVideo, is_video_id, video_id,
-    watch_url, words,
+    MAX_SEARCH, PAGE_SIZE, LyricsFinder, SongHit, YoutubeSearch, YoutubeVideo, _clean_song_title, _match_words,
+    is_video_id, split_title, video_id, watch_url, words,
 )
 from bot.services.media import MediaError, extract_audio
 from bot.services.prepare import Preparer, VIDEOS_TTL, audio_key, name_query, video_ids
@@ -59,7 +59,7 @@ TG_FILE_LIMIT = 20_000_000  # oddiy Bot API botga 20 MB gacha faylni beradi
 MAX_QUERY_CHARS = 300
 SEARCH_STATUS_AFTER = 0.7  # soniya: qidiruv shundan uzoq cho'zilsa, "🔎 Qidiryapman..." ko'rsatiladi
 MENU_KEYS = ("btn_download", "btn_music", "btn_settings", "btn_help")
-MAX_SPARE = 3  # qo'shiq varianti yuklanmasa: ro'yxatdagi keyingi shuncha variant sinaladi
+MAX_SPARE = 2  # qo'shiq varianti yuklanmasa: ro'yxatdagi keyingi shuncha variant sinaladi
 MEDIA_ERRORS = {
     "no_audio": "err_no_audio",
     "bad_file": "err_bad_file",
@@ -504,15 +504,13 @@ def _card_song(card: Message, ref: str) -> tuple[str, str] | None:
     first = (card.text or "").splitlines()[0] if card.text else ""
     plain = unescape(re.sub(r"</?b>", "", first)).strip()
     is_card = plain.startswith("🎵 ") and " — " in plain
-    if not is_card and not _has_button(card, TrackCb(kind="l", ref=ref).pack()):
+    if is_card:
+        artist, title = plain.removeprefix("🎵 ").split(" — ", 1)
+        artist, title = artist.strip(), title.strip()
+        return (artist, title) if artist and title else None
+    if not _has_button(card, TrackCb(kind="l", ref=ref).pack()):
         return None
-    if ref in _SONGS:
-        return _SONGS[ref]
-    if not is_card:
-        return None
-    artist, title = plain.removeprefix("🎵 ").split(" — ", 1)
-    artist, title = artist.strip(), title.strip()
-    return (artist, title) if artist and title else None
+    return _SONGS.get(ref)
 
 
 def _hit_ref(hit: SongHit) -> TrackCb:
@@ -738,6 +736,54 @@ def _split_lyrics(body: str, limit: int = MAX_LYRICS_PART) -> list[str]:
     return parts
 
 
+def _card_alt_songs(card: Message, artist: str, title: str) -> list[tuple[str, str]]:
+    """Kartochkadagi YouTube variantlaridan asl ijrochini topish (Shazam remix/cover nomini berganda).
+
+    Masalan: sarlavha "Amr Azeez — Tamally Maak", lekin ro'yxatda "Amr Diab - Tamally Maak":
+    bir xil qo'shiq nomi va boshqa ijrochi ajratib olinadi.
+    """
+    want_artist = _match_words(artist)
+    want_title = _match_words(title)
+    if not want_title:
+        return []
+    alts: list[tuple[str, str]] = []
+    seen_artists: set[frozenset[str]] = set()
+    for line in (card.text or "").splitlines():
+        match = re.match(r"^\d+\.\s+(.+?)(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$", line.strip())
+        if not match:
+            continue
+        alt_artist, alt_title = split_title(match.group(1))
+        alt_artist = alt_artist.lstrip("@").strip()
+        alt_artist_words = _match_words(alt_artist)
+        alt_title_words = _match_words(alt_title)
+        if not alt_artist or not alt_artist_words or not (want_title & alt_title_words):
+            continue
+        if len(want_title & alt_title_words) / len(want_title) < 0.7:
+            continue
+        if alt_artist_words == want_artist or want_artist <= alt_artist_words:
+            continue
+        key = frozenset(alt_artist_words)
+        if key not in seen_artists:
+            seen_artists.add(key)
+            alts.append((alt_artist, _clean_song_title(title)))
+            if len(alts) >= 2:
+                break
+    return alts
+
+
+async def _find_card_lyrics(
+    lyrics_finder: LyricsFinder, card: Message, artist: str, title: str,
+) -> str | None:
+    text = await lyrics_finder.song_lyrics(artist, title)
+    if text:
+        return text
+    for alt_artist, alt_title in _card_alt_songs(card, artist, title):
+        text = await lyrics_finder.song_lyrics(alt_artist, alt_title)
+        if text:
+            return text
+    return None
+
+
 async def send_song_lyrics(
     bot: Bot, card: Message, artist: str, title: str, ref: str, lang: str | None, db: Database,
     lyrics_finder: LyricsFinder,
@@ -749,7 +795,7 @@ async def send_song_lyrics(
     status: Message | None = None
     try:
         if not text:
-            search = asyncio.ensure_future(lyrics_finder.song_lyrics(artist, title))
+            search = asyncio.ensure_future(_find_card_lyrics(lyrics_finder, card, artist, title))
             done, _ = await asyncio.wait({search}, timeout=SEARCH_STATUS_AFTER)
             if not done:
                 status = await _status(bot, card, None, t(lang, "searching"))
@@ -832,6 +878,8 @@ async def send_track(
             except DownloadError as exc:
                 failed = failed or exc  # birinchi (bosilgan) variantning xatosi odamga tushunarliroq
                 logger.info("Qo'shiq varianti yuklanmadi (%s), keyingisini sinayman", exc.kind)
+                if exc.kind == "blocked" and "not a bot" in exc.detail.lower():
+                    break  # YouTube server IP'sini bot deb to'sgan: keyingi variantlar ham xuddi shunday bo'ladi
                 continue
             except TelegramEntityTooLarge:
                 failed = failed or DownloadError("too_big")
@@ -879,6 +927,9 @@ async def _fresh_audio(
         logger.info("Qo'shiq: oldindan yuklangan (kutish %.1f s), Telegram'ga yuborish %.1f s",
                     prepared - started, time.monotonic() - prepared)
         return sent, song
+    recent_err = downloader.recent_prefetch_error(vid)
+    if recent_err in ("too_big", "private", "live"):
+        raise DownloadError(recent_err)
     async with downloader.job_dir() as workdir:
         started = time.monotonic()
         async with queue.slot():  # joy faqat yuklash paytida band: Telegram'ga yuborish boshqalarni kutdirmaydi

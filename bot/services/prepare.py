@@ -361,7 +361,7 @@ class Preparer:
                 task = asyncio.ensure_future(self._store(vid))
                 self._stores[vid] = task
                 task.add_done_callback(lambda _, vid=vid: self._stores.pop(vid, None))
-        if with_video and vids:
+        if with_video and vids and self.storage_chat_id is not None:
             self._want_video(vids[0])
 
     def _want_video(self, vid: str) -> None:

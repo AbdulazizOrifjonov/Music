@@ -450,3 +450,35 @@ def test_lrclib_search_parses_hits(monkeypatch):
     monkeypatch.setattr(lyrics.urllib.request, "urlopen", lambda req, timeout=8: FakeResp())
     hits = LrclibSearch()._search("Tun oqshom")
     assert hits == [SongHit("Yoring bo'lay", "G'aybulla Tursunov")]
+
+
+def test_lrclib_falls_back_to_exact_multiword_track_name(monkeypatch):
+    lrclib = LrclibLyrics()
+
+    def fake_get_json(path, params):
+        if path == "get":
+            return None
+        if params.get("q"):
+            return []
+        if params.get("track_name") == "Tamally Maak":
+            return [{"artistName": "Amr Diab", "trackName": "Tamally Maak", "plainLyrics": "L" * 120}]
+        return []
+
+    monkeypatch.setattr(lrclib, "_get_json", fake_get_json)
+    assert lrclib._fetch("Amr Azeez", "Tamally Maak") == "L" * 120
+
+
+async def test_lyrics_finder_runs_fast_sources_in_parallel_before_youtube():
+    class SlowFastSource:
+        async def lyrics(self, artist, title):
+            await asyncio.sleep(0.3)
+            return "Matn"
+
+    class BrokenYoutube(YoutubeLyrics):
+        async def lyrics(self, artist, title):
+            raise AssertionError("Tezkor manba topganda YouTube so'ralmasligi kerak")
+
+    started = asyncio.get_running_loop().time()
+    finder = LyricsFinder([], None, DailyLimit(5), [SlowFastSource(), SlowFastSource(), BrokenYoutube()])
+    assert await finder.song_lyrics("A", "B") == "Matn"
+    assert asyncio.get_running_loop().time() - started < 0.55
