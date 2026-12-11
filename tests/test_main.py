@@ -11,7 +11,10 @@ from pathlib import Path
 from aiogram import Dispatcher
 from aiohttp.test_utils import TestClient, TestServer
 
-from bot.main import CtrlCGuard, WEBHOOK_PATH, create_web_app, resolve_web_config, webhook_secret
+from bot.main import (
+    CtrlCGuard, WEBHOOK_PATH, YOUTUBE, _finish_run, _start_http, _start_warm_up, create_web_app, resolve_web_config,
+    webhook_secret,
+)
 from tests.conftest import TOKEN
 
 
@@ -162,3 +165,21 @@ async def test_web_app_health_and_webhook_secret(tg) -> None:
             headers={"X-Telegram-Bot-Api-Secret-Token": secret},
         )
         assert ok.status == 200
+
+
+async def test_start_warm_up_and_http_cleanup(tg, db, monkeypatch) -> None:
+    async def ok(*_a, **_kw) -> None:
+        return None
+
+    monkeypatch.setattr(tg.downloader, "warm_up", ok)
+    monkeypatch.setattr(tg.downloader, "warm_up_youtube", ok)
+    monkeypatch.setattr(tg.downloader, "warm_up_pinterest", ok)
+    monkeypatch.setattr(YOUTUBE, "warm_up", ok)
+    monkeypatch.setattr(tg.preparer, "check_storage", ok)
+    monkeypatch.setattr(tg.recognizer, "close", ok, raising=False)
+
+    app, _ = create_web_app()
+    runner = await _start_http(app, 0)
+    warm_up = _start_warm_up(tg.bot, tg.downloader, tg.preparer)
+    await warm_up
+    await _finish_run(warm_up, runner, tg.preparer, tg.recognizer, db)  # type: ignore[arg-type]

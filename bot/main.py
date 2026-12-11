@@ -193,14 +193,15 @@ async def _clear_webhook(bot: Bot) -> None:
         logger.debug("Webhook holatini tekshirib bo'lmadi: %r", exc)
 
 
-async def _start_warm_up(
+def _start_warm_up(
     bot: Bot,
     downloader: Downloader,
     preparer: Preparer,
 ) -> asyncio.Task[object]:
     """Aloqalarni va ombor kanalini fonda tayyorlaydi (port ochilishini ushlab turmaydi)."""
-    return asyncio.create_task(
-        asyncio.gather(
+
+    async def _warm() -> object:
+        return await asyncio.gather(
             log_group_privacy(bot),
             downloader.warm_up(),
             downloader.warm_up_youtube(),
@@ -209,7 +210,8 @@ async def _start_warm_up(
             preparer.check_storage(),
             return_exceptions=True,
         )
-    )
+
+    return asyncio.create_task(_warm())
 
 
 async def _start_http(app: web.Application, port: int) -> web.AppRunner:
@@ -356,7 +358,7 @@ async def run() -> None:
                 drop_pending_updates=False,
             )
             logger.info("Bot webhook rejimida ishga tushdi: port %d -> %s", port, webhook_url)
-            warm_up = await _start_warm_up(bot, downloader, preparer)
+            warm_up = _start_warm_up(bot, downloader, preparer)
             await _wait_stop_signal()
         finally:
             await _finish_run(warm_up, runner, preparer, recognizer, db, handler)
@@ -376,7 +378,7 @@ async def run() -> None:
             logger.info("Sog'liqni tekshirish serveri ochildi: port %d", port)
         await _clear_webhook(bot)
         # Instagram, YouTube qidiruvi va qo'shiq yuklash uchun aloqalar oldindan ochiladi: birinchi so'rov ham tez.
-        warm_up = await _start_warm_up(bot, downloader, preparer)
+        warm_up = _start_warm_up(bot, downloader, preparer)
         await dp.start_polling(bot)
     finally:
         await _finish_run(warm_up, health_runner, preparer, recognizer, db)
