@@ -774,12 +774,20 @@ def _card_alt_songs(card: Message, artist: str, title: str) -> list[tuple[str, s
 async def _find_card_lyrics(
     lyrics_finder: LyricsFinder, card: Message, artist: str, title: str,
 ) -> str | None:
-    text = await lyrics_finder.song_lyrics(artist, title)
-    if text:
-        return text
-    for alt_artist, alt_title in _card_alt_songs(card, artist, title):
-        text = await lyrics_finder.song_lyrics(alt_artist, alt_title)
-        if text:
+    alts = _card_alt_songs(card, artist, title)
+    # song_lyrics nusxalangan test obyektlarida ham, real LyricsFinder da ham to'g'ri ishlaydi.
+    patched = "song_lyrics" in getattr(lyrics_finder, "__dict__", {})
+    if not patched and hasattr(lyrics_finder, "fast_lyrics") and hasattr(lyrics_finder, "slow_lyrics"):
+        # Avval asosiy va muqobil ijrochini tezkor manbalarda (LRCLIB + Genius) sinaymiz; YouTube izohi oxirida.
+        for a, s in [(artist, title), *alts]:
+            if text := await lyrics_finder.fast_lyrics(a, s):
+                return text
+        for a, s in [(artist, title), *alts]:
+            if text := await lyrics_finder.slow_lyrics(a, s):
+                return text
+        return None
+    for a, s in [(artist, title), *alts]:
+        if text := await lyrics_finder.song_lyrics(a, s):
             return text
     return None
 

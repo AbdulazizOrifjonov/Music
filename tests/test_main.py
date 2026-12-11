@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import subprocess
 import sys
 import textwrap
@@ -10,10 +11,11 @@ from pathlib import Path
 
 from aiogram import Dispatcher
 from aiohttp.test_utils import TestClient, TestServer
+from pydantic import SecretStr
 
 from bot.main import (
-    CtrlCGuard, WEBHOOK_PATH, YOUTUBE, _finish_run, _start_http, _start_warm_up, create_web_app, resolve_web_config,
-    webhook_secret,
+    CtrlCGuard, WEBHOOK_PATH, YOUTUBE, _decode_cookies_text, _finish_run, _prepare_cookie_file, _start_http,
+    _start_warm_up, create_web_app, resolve_web_config, webhook_secret,
 )
 from tests.conftest import TOKEN
 
@@ -183,3 +185,19 @@ async def test_start_warm_up_and_http_cleanup(tg, db, monkeypatch) -> None:
     warm_up = _start_warm_up(tg.bot, tg.downloader, tg.preparer)
     await warm_up
     await _finish_run(warm_up, runner, tg.preparer, tg.recognizer, db)  # type: ignore[arg-type]
+
+
+def test_prepare_cookie_file_decodes_text_and_base64(tmp_path) -> None:
+    sample = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tabc\n"
+    encoded = "base64:" + base64.b64encode(sample.encode()).decode()
+    assert _decode_cookies_text(SecretStr(encoded)) == sample
+
+    escaped = "# Netscape HTTP Cookie File\\n.youtube.com\\tTRUE\\t/\\tTRUE\\t0\\tSID\\tabc"
+    assert _decode_cookies_text(SecretStr(escaped)) == sample
+
+    raw_b64 = base64.b64encode(sample.encode()).decode()
+    out = _prepare_cookie_file(None, SecretStr(raw_b64), tmp_path / "yt.txt", "YOUTUBE_COOKIES", "YouTube")
+    assert out == tmp_path / "yt.txt" and out.read_text(encoding="utf-8") == sample
+
+    missing = _prepare_cookie_file(tmp_path / "missing.txt", None, tmp_path / "m.txt", "YOUTUBE_COOKIES", "YouTube")
+    assert missing is None

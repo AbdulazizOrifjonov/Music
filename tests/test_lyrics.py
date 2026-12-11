@@ -482,3 +482,20 @@ async def test_lyrics_finder_runs_fast_sources_in_parallel_before_youtube():
     finder = LyricsFinder([], None, DailyLimit(5), [SlowFastSource(), SlowFastSource(), BrokenYoutube()])
     assert await finder.song_lyrics("A", "B") == "Matn"
     assert asyncio.get_running_loop().time() - started < 0.55
+
+
+async def test_fast_lyrics_returns_first_hit_without_waiting_for_hanging_source():
+    class QuickSource:
+        async def lyrics(self, artist, title):
+            await asyncio.sleep(0.02)
+            return "Tez matn"
+
+    class HangingSource:
+        async def lyrics(self, artist, title):
+            await asyncio.sleep(5)
+            return "Sekin matn"
+
+    started = asyncio.get_running_loop().time()
+    finder = LyricsFinder([], None, DailyLimit(5), [HangingSource(), QuickSource()])
+    assert await finder.fast_lyrics("A", "B") == "Tez matn"
+    assert asyncio.get_running_loop().time() - started < 0.5

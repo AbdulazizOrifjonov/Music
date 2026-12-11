@@ -1545,3 +1545,72 @@ async def test_youtube_download_falls_back_from_visionos_to_default(tmp_path, mo
     assert len(result.files) == 1 and len(seen) == 2
     assert any("visionos" in a for a in seen[0])
     assert not any("visionos" in a for a in seen[1])
+
+
+async def test_youtube_cookies_used_for_info_download_and_audio(tmp_path, monkeypatch, no_probe):
+    d = Downloader(tmp_path / "tmp", 50 * MB)
+    d.clean_tmp()
+    d.youtube_cookies = tmp_path / "yt.txt"
+    d.youtube_cookies.write_text("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tx\n")
+    assert d.cookies_for("https://www.youtube.com/shorts/abc") == d.youtube_cookies
+    assert d.cookies_for("https://www.instagram.com/reel/r1/") is None
+
+    seen_tools: list[list[str]] = []
+
+    async def fake_run(cmd, args, timeout, check=True):
+        seen_tools.append(list(args))
+        if "-J" in args:
+            if "--cookies" not in args:
+                raise DownloadError("blocked", "Sign in to confirm you're not a bot")
+            return json.dumps({"title": "Short", "duration": 10, "formats": []}), ""
+        assert "--cookies" in args and not any("visionos" in a for a in args)
+        target = Path(args[args.index("-o") + 1].replace("%(autonumber)02d", "01").replace("%(ext)s", "mp4"))
+        target.write_bytes(b"ok")
+        return "RES 720 1280\n" + json.dumps({"filepath": str(target), "title": "Short", "duration": 10}), ""
+
+    monkeypatch.setattr(dl, "run_tool", fake_run)
+    async with d.job_dir() as work:
+        res = await d._fetch("https://youtube.com/shorts/abc", work, 1080)
+    assert [f.kind for f in res.files] == ["video"]
+    assert len(seen_tools) == 3  # -J visionos (blocked) -> -J with cookies -> download with cookies
+    assert "--cookies" not in seen_tools[0] and "--cookies" in seen_tools[1] and "--cookies" in seen_tools[2]
+
+    # Keyingi audio yuklashda anonim urinmasdan to'g'ridan-to'g'ri cookie bilan ishlaydi.
+    audio_calls: list[Path] = []
+    monkeypatch.setattr(dl, "_save_thumbnail", lambda vid, target: False)
+
+    def fake_audio_cookies(url, workdir, cookiefile, max_bytes, cachedir):
+        audio_calls.append(cookiefile)
+        assert cookiefile.exists() and cookiefile != d.youtube_cookies
+        (workdir / "audio.m4a").write_bytes(b"ok")
+        return {"title": "Song", "channel": "Ch", "duration": 60.0}
+
+    monkeypatch.setattr(dl, "_download_audio_cookies", fake_audio_cookies)
+    song_dir = tmp_path / "song"
+    song_dir.mkdir()
+    song = await d.audio("https://www.youtube.com/watch?v=AAAAAAAAAA1", song_dir)
+    assert song.path.name == "audio.m4a" and len(audio_calls) == 1
+    assert not list(d.tmp_dir.glob("cookies-*.txt"))
+
+
+async def test_audio_falls_back_to_youtube_cookies_when_visionos_blocked(tmp_path, monkeypatch):
+    import yt_dlp
+
+    d = Downloader(tmp_path / "tmp", 50 * MB)
+    d.clean_tmp()
+    d.youtube_cookies = tmp_path / "yt.txt"
+    d.youtube_cookies.write_text("# Netscape HTTP Cookie File\n")
+
+    def blocked(url, workdir, pool):
+        raise yt_dlp.utils.DownloadError("Sign in to confirm you're not a bot")
+
+    def authed(url, workdir, cookiefile, max_bytes, cachedir):
+        (workdir / "audio.m4a").write_bytes(b"ok")
+        return {"title": "Song", "channel": "Ch", "duration": 30.0}
+
+    monkeypatch.setattr(dl, "_download_audio", blocked)
+    monkeypatch.setattr(dl, "_download_audio_cookies", authed)
+    monkeypatch.setattr(dl, "_save_thumbnail", lambda vid, target: False)
+    song = await d.audio("https://www.youtube.com/watch?v=AAAAAAAAAA1", tmp_path)
+    assert song.path.name == "audio.m4a"
+    assert d._use_yt_cookies("https://www.youtube.com/watch?v=AAAAAAAAAA1") == d.youtube_cookies

@@ -19,7 +19,8 @@ from aiogram.types import Chat, Message, User, Video
 
 from bot.handlers import music
 from bot.keyboards import MediaCb, NavCb, PageCb, SongCb, TrackCb
-from bot.services.lyrics import SongHit, YoutubeVideo
+from bot.services.limits import DailyLimit
+from bot.services.lyrics import LyricsFinder, SongHit, YoutubeLyrics, YoutubeVideo
 from bot.services.downloader import DownloadError
 from bot.services.media import MediaError, MediaInfo
 from bot.services.recognizer import RecognizerUnavailable
@@ -879,3 +880,32 @@ async def test_lyrics_button_uses_alternate_artist_from_card_tracks(tg):
     await tg.press("tr:l:AAAAAAAAAA1", window=card)
     assert called == [("Amr Azeez", "Tamally Maak"), ("Amr Diab", "Tamally Maak")]
     assert "Tamally Maak lyrics" in tg.calls[1].text
+
+
+async def test_lyrics_button_checks_fast_sources_on_alt_artist_before_youtube(tg):
+    await choose(tg)
+    calls = []
+
+    class FastSrc:
+        async def lyrics(self, artist, title):
+            calls.append(("fast", artist, title))
+            return "Fast Tamally Maak" if artist == "Amr Diab" else None
+
+    class SlowSrc(YoutubeLyrics):
+        async def lyrics(self, artist, title):
+            calls.append(("yt", artist, title))
+            raise AssertionError("Tezkor muqobil manba topganda YouTube chaqirilmasligi kerak")
+
+    tg.lyrics_finder = LyricsFinder([], None, DailyLimit(5), [FastSrc(), SlowSrc()])
+    card = Message(
+        message_id=1000, date=datetime.now(UTC), chat=Chat(id=USER_ID, type="private"),
+        from_user=User(id=1, is_bot=True, first_name="Bot"),
+        text=(
+            "🎵 Amr Azeez — Tamally Maak\n\n"
+            "1. Amr Diab - Tamally Maak 6:00\n\n"
+            "@TestBot orqali topildi 🚀"
+        ),
+    )
+    await tg.press("tr:l:AAAAAAAAAA1", window=card)
+    assert calls == [("fast", "Amr Azeez", "Tamally Maak"), ("fast", "Amr Diab", "Tamally Maak")]
+    assert "Fast Tamally Maak" in tg.calls[1].text

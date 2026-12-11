@@ -496,7 +496,7 @@ class LrclibLyrics:
         return None
 
     async def lyrics(self, artist: str, title: str) -> str | None:
-        return await _safely("LRCLIB", self._fetch, artist, title)
+        return await _safely("LRCLIB", self._fetch, artist, title, timeout=SEARCH_TIMEOUT + 4)
 
 
 def extract_genius_lyrics(html: str) -> str | None:
@@ -695,19 +695,34 @@ class LyricsFinder:
             return await self.gemini.guess(query)
         return []
 
-    async def song_lyrics(self, artist: str, title: str) -> str | None:
-        """Qo'shiqning matnini qidiradi: tezkor matn manbalari (LRCLIB + Genius) bir vaqtda, zaxira — YouTube."""
+    async def fast_lyrics(self, artist: str, title: str) -> str | None:
+        """Tezkor matn manbalari (LRCLIB + Genius) bir vaqtda: birinchi topilgani darhol qaytadi."""
         fast = [s for s in self.text_sources if not isinstance(s, YoutubeLyrics)]
-        slow = [s for s in self.text_sources if isinstance(s, YoutubeLyrics)]
-        if len(fast) > 1:
-            results = await asyncio.gather(*(s.lyrics(artist, title) for s in fast))
-            for text in results:
-                if text:
-                    return text
-        elif fast:
-            if text := await fast[0].lyrics(artist, title):
-                return text
-        for source in slow:
-            if text := await source.lyrics(artist, title):
-                return text
+        if len(fast) <= 1:
+            return await fast[0].lyrics(artist, title) if fast else None
+        tasks = [asyncio.ensure_future(s.lyrics(artist, title)) for s in fast]
+        pending: set[asyncio.Future[str | None]] = set(tasks)
+        try:
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in tasks:  # bir vaqtda tugaganlarda manbalar tartibi saqlanadi
+                    if task in done and (text := task.result()):
+                        return text
+        finally:
+            for task in pending:
+                task.cancel()
         return None
+
+    async def slow_lyrics(self, artist: str, title: str) -> str | None:
+        """Zaxira matn manbasi (YouTube video izohlari)."""
+        for source in self.text_sources:
+            if isinstance(source, YoutubeLyrics):
+                if text := await source.lyrics(artist, title):
+                    return text
+        return None
+
+    async def song_lyrics(self, artist: str, title: str) -> str | None:
+        """Qo'shiqning matnini qidiradi: avval tezkor manbalar (LRCLIB + Genius), zaxira — YouTube."""
+        if text := await self.fast_lyrics(artist, title):
+            return text
+        return await self.slow_lyrics(artist, title)

@@ -36,10 +36,13 @@ class Settings(BaseSettings):
     # Yopiq ombor kanali: oldindan yuklangan qo'shiqlar shu yerga yuboriladi, Telegram ularni eslab qoladi
     # va raqam bosilganda ~0.3–1 s da yuboradi. Yozilmasa — kanalsiz ishlaydi.
     storage_chat_id: int | None = None
-    # Bot uchun ochilgan alohida Instagram akkauntining cookie fayli (Netscape formatida, masalan
-    # data/instagram_cookies.txt). Instagram postni akkauntsiz bermasa — shu bilan yana bir marta urinadi.
-    # Yozilmasa — faqat akkauntsiz ishlaydi. Faylning ichi botda o'qilmaydi va logga chiqmaydi.
+    # Bot uchun ochilgan alohida Instagram/YouTube akkauntlarining cookie fayli (Netscape formatida)
+    # yoki Render kabi serverlar uchun matn ko'rinishidagi qiymati (*_COOKIES_TEXT, oddiy yoki base64).
+    # Yozilmasa — faqat akkauntsiz ishlaydi. Qiymatlar botda logga chiqmaydi.
     instagram_cookies: Path | None = None
+    instagram_cookies_text: SecretStr | None = None
+    youtube_cookies: Path | None = None
+    youtube_cookies_text: SecretStr | None = None
     default_tz: str = "Asia/Tashkent"
     db_path: Path = BASE_DIR / "data" / "bot.db"
     log_file: Path = BASE_DIR / "logs" / "bot.log"  # xatolarni keyin o'qish uchun
@@ -54,7 +57,7 @@ class Settings(BaseSettings):
             raise ValueError("token ko'rinishi noto'g'ri")
         return SecretStr(token)
 
-    @field_validator("instagram_cookies")
+    @field_validator("instagram_cookies", "youtube_cookies")
     @classmethod
     def _relative_to_project(cls, value: Path | None) -> Path | None:
         # "data/instagram_cookies.txt" — loyiha papkasiga nisbatan (bot qayerdan yoqilishidan qat'i nazar).

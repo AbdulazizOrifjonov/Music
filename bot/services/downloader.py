@@ -47,7 +47,7 @@ COMMON_ARGS = [
 # YouTube uchun JS (deno) talab qilmaydigan tezkor klient (avval shu sinaladi, bo'lmasa standartga qaytadi).
 YOUTUBE_FAST_ARGS = ["--extractor-args", "youtube:player_client=visionos"]
 INFO_TIMEOUT = 90  # soniya
-INFO_ATTEMPT_TIMEOUT = 45  # soniya: yt-dlp -J ning bitta urinishi (odatda 5–10 s), keyin yana bittasi
+INFO_ATTEMPT_TIMEOUT = 60  # soniya: yt-dlp -J ning bitta urinishi (ba'zan 45–50 s olishi mumkin), keyin zaxira
 # Sifat tugmalari uchun olingan video ma'lumoti shuncha vaqt saqlanadi: yuklashda saytdan qayta
 # so'ralmaydi (YouTube'da ~10 soniya tejaladi). YouTube havolalari bir necha soat amal qiladi.
 INFO_TTL = 20 * 60  # soniya
@@ -161,6 +161,7 @@ _PIN_PATH = re.compile(r"^/pin/(\d+)")
 # bir vaqtda ishlaydi: ochiq saytga hech qanday kechikish qo'shmaydi.
 REACH_TIMEOUT = 6  # soniya: ochiq sayt bilan TLS ulanish odatda 0.1–0.6 s
 REACH_TTL = 300  # soniya: natija shuncha vaqt eslab qolinadi
+YT_AUTH_TTL = 600  # soniya: YouTube "not a bot" desa, shu muddat cookie bilan ishlaydi
 
 
 class DownloadError(Exception):
@@ -218,8 +219,8 @@ def _need_audio_fallback(exc: Exception) -> bool:
     ))
 
 
-def _yt_args(url: str, fallback: bool = False) -> list[str]:
-    return [] if fallback or check_link(url).site != "youtube" else YOUTUBE_FAST_ARGS
+def _yt_args(url: str, fallback: bool = False, cookies: Path | None = None) -> list[str]:
+    return [] if fallback or cookies is not None or check_link(url).site != "youtube" else YOUTUBE_FAST_ARGS
 
 
 def classify_error(stderr: str) -> str:
@@ -578,18 +579,36 @@ def _enable_player_cache() -> bool:
     return True
 
 
+def _extract_audio_ydl(ydl: yt_dlp.YoutubeDL, url: str, workdir: Path) -> dict[str, Any]:
+    ydl.params["outtmpl"] = {"default": str(workdir / "audio.%(ext)s")}  # har bir ish o'z papkasiga
+    info = ydl.extract_info(url, download=False)
+    if info.get("_type") == "playlist":
+        raise DownloadError("playlist")
+    if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
+        raise DownloadError("live")
+    if (info.get("duration") or 0) > MAX_AUDIO_SECONDS:
+        raise DownloadError("too_big")
+    return ydl.process_ie_result(info, download=True)
+
+
 def _download_audio(url: str, workdir: Path, pool: YdlPool) -> dict[str, Any]:
     """YouTube videosining ovozini yuklaydi (alohida oqimda ishlaydi). Jonli efir va juda uzunlari olinmaydi."""
     with pool.get() as ydl:
-        ydl.params["outtmpl"] = {"default": str(workdir / "audio.%(ext)s")}  # har bir ish o'z papkasiga
-        info = ydl.extract_info(url, download=False)
-        if info.get("_type") == "playlist":
-            raise DownloadError("playlist")
-        if info.get("is_live") or info.get("live_status") in ("is_live", "is_upcoming"):
-            raise DownloadError("live")
-        if (info.get("duration") or 0) > MAX_AUDIO_SECONDS:
-            raise DownloadError("too_big")
-        return ydl.process_ie_result(info, download=True)
+        return _extract_audio_ydl(ydl, url, workdir)
+
+
+def _download_audio_cookies(
+    url: str, workdir: Path, cookiefile: Path, max_bytes: int, cachedir: Path,
+) -> dict[str, Any]:
+    """YouTube ovozini cookie bilan yuklaydi (visionos cookies'ni qo'llamaydi, standart klient ishlatiladi)."""
+    opts = {
+        **AUDIO_OPTS_FALLBACK,
+        "max_filesize": max_bytes,
+        "cachedir": str(cachedir),
+        "cookiefile": str(cookiefile),
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return _extract_audio_ydl(ydl, url, workdir)
 
 
 PIN_PHOTO_EXT = {"jpg", "jpeg", "png", "webp"}
@@ -752,6 +771,8 @@ class Downloader:
         self._ydl_lock = asyncio.Lock()
         self._expanded: dict[str, str] = {}  # pin.it/ABC -> pin linki (qayta ochmaslik uchun)
         self.instagram_cookies: Path | None = None  # bot uchun alohida Instagram akkauntining cookie fayli
+        self.youtube_cookies: Path | None = None    # Render kabi serverlarda YouTube "not a bot" dan o'tish uchun
+        self._yt_auth_until = 0.0                   # anonim so'rov rad etilganda keyingi ishlar cookie ga o'tadi
         self._account_lock = asyncio.Lock()
         # direct() da videosi yo'q chiqqan postlar: fetch() yt-dlp ni qayta ishga tushirmay, darhol rasmlarni
         # oladi (Pinterest rasmli pinida ~8 s tejaladi).
@@ -781,6 +802,7 @@ class Downloader:
 
         Boshqa saytlarda ham ishlaydi (Instagram, Facebook...: ovoz alohida oqim bo'lsa), muqovasiz.
         """
+        workdir.mkdir(parents=True, exist_ok=True)
         vid = re.search(r"[?&]v=([A-Za-z0-9_-]{11})", url)
         thumb_path = workdir / "cover.jpg"
         if vid:
@@ -817,17 +839,53 @@ class Downloader:
             thumb=thumb_path if has_thumb else None,
         )
 
+    def _yt_cookie(self, url: str) -> Path | None:
+        return self.cookies_for(url) if check_link(url).site == "youtube" else None
+
+    def _use_yt_cookies(self, url: str) -> Path | None:
+        cookies = self._yt_cookie(url)
+        return cookies if cookies is not None and time.monotonic() < self._yt_auth_until else None
+
+    def _mark_yt_auth(self) -> None:
+        self._yt_auth_until = time.monotonic() + YT_AUTH_TTL
+
+    async def _download_audio_authed(self, url: str, workdir: Path, cookies: Path) -> dict[str, Any]:
+        for attempt in (1, 2):
+            try:
+                with self._cookie_copy(cookies) as args:
+                    copy = Path(args[1])
+                    return await asyncio.wait_for(
+                        asyncio.to_thread(
+                            _download_audio_cookies, url, workdir, copy, self.max_bytes, self.tmp_dir / "yt-cache",
+                        ),
+                        AUDIO_TIMEOUT,
+                    )
+            except (asyncio.TimeoutError, yt_dlp.utils.DownloadError) as exc:
+                if attempt == 2 or not (isinstance(exc, asyncio.TimeoutError) or is_network_error(str(exc))):
+                    raise
+                for leftover in workdir.glob("audio.*"):
+                    leftover.unlink(missing_ok=True)
+                logger.info("Qo'shiq (cookie): tarmoq xatosi, qayta urinaman (%s)", str(exc)[-200:])
+        raise AssertionError("unreachable")
+
     async def _download_audio_retrying(self, url: str, workdir: Path) -> dict[str, Any]:
-        """Avval tezkor visionos klientida, xato/tarmoq uzilishida standart klient bilan qayta urinadi."""
+        """Avval tezkor visionos klientida, xato/tarmoq uzilishida standart klient yoki cookie bilan urinadi."""
+        if (yt_cookie := self._use_yt_cookies(url)) is not None:
+            return await self._download_audio_authed(url, workdir, yt_cookie)
         for attempt, pool in ((1, self._audio_pool), (2, self._audio_fallback_pool)):
             try:
                 return await asyncio.wait_for(asyncio.to_thread(_download_audio, url, workdir, pool), AUDIO_TIMEOUT)
             except (asyncio.TimeoutError, yt_dlp.utils.DownloadError) as exc:
                 if attempt == 2 or not _need_audio_fallback(exc):
                     raise
-                logger.info("Qo'shiq: zaxira klient bilan qayta urinaman (%s)", str(exc)[-200:])
                 for leftover in workdir.glob("audio.*"):
                     leftover.unlink(missing_ok=True)
+                if (fallback_cookie := self._yt_cookie(url)) is not None:
+                    if isinstance(exc, asyncio.TimeoutError) or classify_error(str(exc)) in (*ACCOUNT_KINDS, "failed"):
+                        self._mark_yt_auth()
+                    logger.info("Qo'shiq: YouTube cookie bilan qayta urinaman (%s)", str(exc)[-200:])
+                    return await self._download_audio_authed(url, workdir, fallback_cookie)
+                logger.info("Qo'shiq: zaxira klient bilan qayta urinaman (%s)", str(exc)[-200:])
         raise AssertionError("unreachable")
 
     # ------------------------------------------------------------ oldindan yuklash
@@ -945,17 +1003,24 @@ class Downloader:
         return info
 
     async def _info_json(self, url: str) -> str:
-        """yt-dlp -J. YouTube'da avval visionos (deno siz), bo'lmasa standart klient bilan urinamiz."""
+        """yt-dlp -J. YouTube'da avval visionos (deno siz), bo'lmasa standart klient/cookie bilan urinamiz."""
         is_yt = check_link(url).site == "youtube"
+        cookies = self._use_yt_cookies(url) if is_yt else None
         for attempt in (1, 2):
+            args = [*COMMON_ARGS, *_yt_args(url, fallback=(attempt == 2), cookies=cookies), "-J", url]
             try:
-                args = [*COMMON_ARGS, *_yt_args(url, fallback=(attempt == 2)), "-J", url]
-                out, _ = await run_tool(YTDLP, args, INFO_ATTEMPT_TIMEOUT)
+                with self._cookie_copy(cookies) as account:
+                    out, _ = await run_tool(YTDLP, [*account, *args], INFO_ATTEMPT_TIMEOUT)
                 return out
             except DownloadError as exc:
+                yt_cookie = self._yt_cookie(url) if is_yt and cookies is None else None
+                can_cookie = yt_cookie is not None and exc.kind in (*ACCOUNT_KINDS, "failed", "not_found")
                 retry_yt = is_yt and exc.kind in ("blocked", "failed", "not_found")
-                if attempt == 2 or not (exc.kind == "timeout" or is_network_error(exc.detail) or retry_yt):
+                if attempt == 2 or not (exc.kind == "timeout" or is_network_error(exc.detail) or retry_yt or can_cookie):
                     raise
+                if can_cookie and yt_cookie is not None:
+                    self._mark_yt_auth()
+                    cookies = yt_cookie
                 logger.warning("Video ma'lumoti olinmadi (%s), qayta urinaman", exc.kind)
         raise AssertionError("unreachable")
 
@@ -1070,6 +1135,10 @@ class Downloader:
         try:
             await asyncio.wait_for(asyncio.to_thread(touch), INFO_TIMEOUT)
         except Exception as exc:  # noqa: BLE001 — tayyorlanmasa, birinchi qo'shiq o'zi ochadi
+            if self.youtube_cookies is not None and self.youtube_cookies.is_file() and classify_error(str(exc)) == "blocked":
+                self._mark_yt_auth()
+                logger.info("YouTube: anonim kirish cheklangan, cookie bilan ishlayman")
+                return
             logger.info("YouTube oldindan tayyorlanmadi (%s)", type(exc).__name__)
             return
         logger.info("YouTube bilan aloqa tayyor (%.1f s)", time.monotonic() - started)
@@ -1137,9 +1206,10 @@ class Downloader:
         raise DownloadError("timeout")
 
     def cookies_for(self, url: str) -> Path | None:
-        """Bot akkauntining cookie fayli: faqat Instagram uchun, sozlangan va fayl bor bo'lsa."""
-        cookies = self.instagram_cookies
-        if cookies is None or check_link(url).site != "instagram" or not cookies.is_file():
+        """Sayt uchun sozlangan cookie fayli (Instagram yoki YouTube), mavjud bo'lsa."""
+        site = check_link(url).site
+        cookies = {"instagram": self.instagram_cookies, "youtube": self.youtube_cookies}.get(site)
+        if cookies is None or not cookies.is_file():
             return None
         return cookies
 
@@ -1175,12 +1245,14 @@ class Downloader:
         if cookies is None:
             yield []
             return
+        self.tmp_dir.mkdir(parents=True, exist_ok=True)
         copy = self.tmp_dir / f"cookies-{uuid.uuid4().hex}.txt"
         try:
             shutil.copyfile(cookies, copy)
             yield ["--cookies", str(copy)]
         finally:
-            copy.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                copy.unlink(missing_ok=True)
 
     async def save_remote(self, items: list[Any], workdir: Path) -> list[Any]:
         """Telegram manzildan faylni ololmasa: fayllarni o'zimiz yuklab olamiz (keyin oddiy yuboriladi)."""
@@ -1251,15 +1323,16 @@ class Downloader:
         try:
             return await self.download(url, workdir, max_res)
         except DownloadError as exc:
-            account = self.cookies_for(url) if exc.kind in ACCOUNT_KINDS else None
-            if account is not None:  # Instagram akkauntsiz bermadi: bot akkaunti bilan bir marta
+            already_yt_authed = check_link(url).site == "youtube" and self._use_yt_cookies(url) is not None
+            account = self.cookies_for(url) if exc.kind in ACCOUNT_KINDS and not already_yt_authed else None
+            if account is not None:  # Instagram (yoki YouTube) akkauntsiz bermadi: cookie bilan bir marta
                 self._empty(workdir)
                 try:
                     result = await self.download(url, workdir, max_res, account)
                 except DownloadError as again:
-                    logger.warning("Instagram akkaunt bilan ham yuklanmadi (%s)", again.kind)
+                    logger.warning("%s cookie bilan ham yuklanmadi (%s)", check_link(url).site, again.kind)
                     raise exc from None
-                logger.info("Instagram: post akkaunt bilan yuklandi")
+                logger.info("%s: post cookie bilan yuklandi", check_link(url).site)
                 return result
             if exc.kind not in ("no_video", "not_found"):
                 raise
@@ -1275,14 +1348,17 @@ class Downloader:
 
         Bir nechta videoli post (karusel) bo'lsa — 10 tagacha, limitga sig'adiganlari qaytadi.
         """
+        is_yt = check_link(url).site == "youtube"
+        if cookies is None and is_yt:
+            cookies = self._use_yt_cookies(url)
         res = max_res
         saved_info = self._fresh_info(url)
-        fallback_client = False
+        fallback_client = cookies is not None
         while True:
             source = ["--load-info-json", str(saved_info)] if saved_info else [url]
             args = [
                 *COMMON_ARGS,
-                *_yt_args(url, fallback=fallback_client),
+                *_yt_args(url, fallback=fallback_client, cookies=cookies),
                 "--playlist-items", "1:10",
                 "-f", "bv*+ba/b",
                 # Sifat, keyin iPhone'da ham ochiladigan H.264 + AAC, MP4 afzal.
@@ -1307,8 +1383,10 @@ class Downloader:
                     saved_info = None
                     self._empty(workdir)
                     continue
-                if not fallback_client and check_link(url).site == "youtube" and exc.kind in (
-                        "blocked", "failed", "not_found"):
+                if not fallback_client and is_yt and exc.kind in (*ACCOUNT_KINDS, "failed", "not_found"):
+                    if cookies is None and (yt_cookie := self._yt_cookie(url)) is not None:
+                        self._mark_yt_auth()
+                        cookies = yt_cookie
                     logger.info("YouTube video: zaxira klient bilan qayta urinaman (%s)", exc.kind)
                     fallback_client = True
                     self._empty(workdir)

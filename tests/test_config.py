@@ -46,3 +46,15 @@ def test_bad_token_is_not_printed(no_env_file, monkeypatch):
 def test_token_hidden_in_repr():
     s = Settings(_env_file=None, bot_token=TOKEN)
     assert TOKEN not in repr(s) and TOKEN not in str(s)
+
+
+def test_cookie_env_fields_resolve_paths_and_hide_secrets(no_env_file, monkeypatch):
+    for name in ("INSTAGRAM_COOKIES", "YOUTUBE_COOKIES", "INSTAGRAM_COOKIES_TEXT", "YOUTUBE_COOKIES_TEXT"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("BOT_TOKEN", TOKEN)
+    monkeypatch.setenv("YOUTUBE_COOKIES", "data/yt.txt")
+    monkeypatch.setenv("YOUTUBE_COOKIES_TEXT", "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tsecretval")
+    s = load_settings()
+    assert s.youtube_cookies == config.BASE_DIR / "data" / "yt.txt"
+    assert s.youtube_cookies_text is not None
+    assert "secretval" not in repr(s) and "secretval" not in str(s)

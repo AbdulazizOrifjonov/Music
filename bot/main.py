@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import hashlib
 import logging
 import os
@@ -12,6 +14,8 @@ import sys
 import time
 from collections.abc import Callable, Mapping
 from contextlib import suppress
+from pathlib import Path
+from pydantic import SecretStr
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -309,6 +313,51 @@ def build_dispatcher(
     return dp
 
 
+def _decode_cookies_text(secret: SecretStr) -> str:
+    """Netscape cookie matnini (yoki base64 / bir qatorli \\n formatini) tayyorlaydi."""
+    raw = secret.get_secret_value().strip()
+    if raw.startswith("base64:"):
+        payload = "".join(raw[7:].split())
+        data = base64.b64decode(payload, validate=True)
+        text = data.decode("utf-8", "replace")
+    elif "\n" not in raw and "\\n" in raw:
+        text = raw.replace("\\r\\n", "\n").replace("\\n", "\n").replace("\\t", "\t")
+    elif "\n" not in raw and "\t" not in raw:
+        try:
+            decoded = base64.b64decode("".join(raw.split()), validate=True).decode("utf-8", "strict")
+        except (binascii.Error, UnicodeDecodeError):
+            text = raw
+        else:
+            text = decoded if ("\t" in decoded or "HTTP Cookie File" in decoded or "Netscape" in decoded) else raw
+    else:
+        text = raw
+    return text.replace("\r\n", "\n").rstrip("\n") + "\n"
+
+
+def _prepare_cookie_file(
+    path: Path | None, text: SecretStr | None, target: Path, env_name: str, site: str,
+) -> Path | None:
+    """Cookie fayli yoki *_COOKIES_TEXT env o'zgaruvchisidan vaqtinchalik cookie faylini tayyorlaydi."""
+    if path is not None:
+        if path.is_file():
+            return path
+        if text is None:
+            logger.warning("%s dagi fayl topilmadi (%s): %s faqat akkauntsiz ishlaydi", env_name, path.name, site)
+            return None
+    if text is None or not text.get_secret_value().strip():
+        return None
+    try:
+        content = _decode_cookies_text(text)
+    except (binascii.Error, ValueError):
+        logger.warning("%s_TEXT noto'g'ri formatda: %s cookie ulanmadi", env_name, site)
+        return None
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    if os.name != "nt":
+        target.chmod(0o600)
+    return target
+
+
 async def run() -> None:
     settings = load_settings()
     secrets = [settings.bot_token.get_secret_value()]
@@ -321,13 +370,24 @@ async def run() -> None:
     await db.connect()
     downloader = Downloader(settings.tmp_dir, settings.max_file_mb * 1_000_000, settings.prefetch_count)
     downloader.clean_tmp()  # oldingi ishdan qolgan vaqtinchalik fayllar
-    if settings.instagram_cookies is not None:
-        if settings.instagram_cookies.is_file():
-            downloader.instagram_cookies = settings.instagram_cookies
-            logger.info("Instagram akkaunti ulangan: post akkauntsiz ochilmasa, akkaunt bilan urinaman")
-        else:
-            logger.warning("INSTAGRAM_COOKIES dagi fayl topilmadi (%s): Instagram faqat akkauntsiz ishlaydi",
-                           settings.instagram_cookies.name)
+    downloader.instagram_cookies = _prepare_cookie_file(
+        settings.instagram_cookies,
+        settings.instagram_cookies_text,
+        settings.tmp_dir / "instagram_cookies.txt",
+        "INSTAGRAM_COOKIES",
+        "Instagram",
+    )
+    if downloader.instagram_cookies is not None:
+        logger.info("Instagram akkaunti ulangan: post akkauntsiz ochilmasa, akkaunt bilan urinaman")
+    downloader.youtube_cookies = _prepare_cookie_file(
+        settings.youtube_cookies,
+        settings.youtube_cookies_text,
+        settings.tmp_dir / "youtube_cookies.txt",
+        "YOUTUBE_COOKIES",
+        "YouTube",
+    )
+    if downloader.youtube_cookies is not None:
+        logger.info("YouTube cookie ulangan: cheklov bo'lsa, cookie bilan yuklayman")
     bot = Bot(
         token=settings.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),

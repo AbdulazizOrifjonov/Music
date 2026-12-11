@@ -15,6 +15,10 @@ services:
         sync: false
       - key: STORAGE_CHAT_ID
         sync: false
+      - key: INSTAGRAM_COOKIES_TEXT
+        sync: false
+      - key: YOUTUBE_COOKIES_TEXT
+        sync: false
       - key: MAX_FILE_MB
         value: "50"
       - key: MAX_PARALLEL
