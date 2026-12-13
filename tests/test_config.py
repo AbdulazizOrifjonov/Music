@@ -23,7 +23,7 @@ def test_reads_values(no_env_file, monkeypatch):
     s = load_settings()
     assert s.bot_token.get_secret_value() == TOKEN
     assert s.admin_id is None
-    assert s.max_file_mb == 50 and s.max_parallel == 2
+    assert s.max_file_mb == 50 and s.max_parallel == 4
 
 
 def test_missing_token_explains_what_to_do(no_env_file):

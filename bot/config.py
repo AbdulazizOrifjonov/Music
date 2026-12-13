@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     admin_id: int | None = None
     # Telegram oddiy Bot API orqali bot 50 MB dan katta fayl yubora olmaydi.
     max_file_mb: int = Field(50, ge=1, le=50)
-    max_parallel: int = Field(2, ge=1, le=10)
+    max_parallel: int = Field(4, ge=1, le=10)
     # Qo'shiq ro'yxati chiqqanda (yoki video yuborilgach) shuncha qo'shiq fonda yuklab qo'yiladi:
     # raqam bosilganda darhol yuboriladi. 0 — o'chiq.
     prefetch_count: int = Field(3, ge=0, le=5)

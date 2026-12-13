@@ -32,7 +32,7 @@ import yt_dlp
 from bot.services.links import check_link
 from bot.services.media import MediaError, extract_audio
 from bot.services.process import ProcessTimeout, run_process
-from bot.services.ydl_pool import MAX_IDLE, YdlPool
+from bot.services.ydl_pool import YdlPool
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,7 @@ INFO_ATTEMPT_TIMEOUT = 60  # soniya: yt-dlp -J ning bitta urinishi (ba'zan 45–
 # so'ralmaydi (YouTube'da ~10 soniya tejaladi). YouTube havolalari bir necha soat amal qiladi.
 INFO_TTL = 20 * 60  # soniya
 DOWNLOAD_TIMEOUT = 600
-AUDIO_TIMEOUT = 60  # soniya: bitta qo'shiqni yuklash (osilib qolsa, tez zaxira klient/variantga o'tadi)
+AUDIO_TIMEOUT = 30  # soniya: bitta qo'shiqni yuklash (osilib qolsa, tez zaxira klient/variantga o'tadi)
 # Bot ichidagi yt-dlp: bitta urinish shuncha kutadi. Tarmoq xatosi yoki vaqt tugasa — yangi ulanish bilan
 # yana 1 marta (kompyuter uyqudan turganda eski ulanishlar o'lik bo'ladi: 2026-12-10 da 95 s osilib qolgan).
 ATTEMPT_TIMEOUT = 30  # soniya
@@ -66,6 +66,9 @@ BEST_RES = 1080  # video sifati: 1080p gacha, 50 MB ga sig'adigan eng yaxshisi (
 PREFETCH_TTL = 30 * 60  # soniya: shuncha saqlanadi
 PREFETCH_KEEP = 20  # ko'pi bilan shuncha qo'shiq
 PREFETCH_WAIT = 45  # soniya: raqam bosilganda ayni yuklanayotgan qo'shiqni shuncha kutamiz
+# 2- va 3-qo'shiq shuncha soniya keyin boshlanadi: 1-qo'shiq (eng ko'p bosiladigani) yakka holda tez tayyor bo'ladi,
+# sekin internetda uchtasi bir vaqtda boshlansa hammasining tezligi bo'linib ketardi (o'lchangan: 2.3 s o'rniga 8.2 s).
+PREFETCH_STAGGER = 2  # soniya
 PREFETCH_FAIL_TTL = 120  # soniya: fonda xato bo'lgan qo'shiq darhol qaytadan yuklanmaydi
 STANDARD_RES = (360, 480, 720, 1080)
 MAX_ITEMS = 20  # bitta postdan ko'pi bilan nechta fayl (2 ta albom)
@@ -136,6 +139,7 @@ AUDIO_OPTS: dict[str, Any] = {
     "socket_timeout": 10,
     "retries": 3,
     "format": "ba[ext=m4a]/ba[acodec^=mp4a]/ba",
+    "concurrent_fragments": 4,  # DASH bo'laklari bir vaqtda: bitta ulanishdan tezroq yuklanadi
     "extractor_args": {"youtube": {"player_client": ["visionos"]}},
     "logger": _YtdlpLog(),
 }
@@ -152,7 +156,8 @@ SHORT_HOSTS = ("pin.it", "www.pin.it")
 # bot akkaunti sozlangan bo'lsa (INSTAGRAM_COOKIES), u bilan yana bir marta urinadi.
 ACCOUNT_KINDS = ("hidden", "private", "blocked")
 REDIRECT_HOPS = 5
-EXPAND_TIMEOUT = 15
+EXPAND_TIMEOUT = 8
+PIN_PHOTO_TIMEOUT = 20  # soniya: rasmli pin ro'yxatini shuncha kutamiz, bo'lmasa fondagi yt-dlp javobi ishlatiladi
 _PIN_PATH = re.compile(r"^/pin/(\d+)")
 
 
@@ -470,6 +475,12 @@ def _open_instagram(ydl: Any) -> None:
     ydl.get_info_extractor("Instagram").initialize()  # sessiya: cookie va kalit (akkauntsiz)
 
 
+def _setup_direct_ydl(ydl: Any) -> None:
+    """Hovuzdagi har bir obyektga: Instagram tekshiruvini o'tkazib yuborish + qo'shiq nomini o'qish."""
+    _skip_instagram_precheck(ydl)
+    _read_instagram_music(ydl)
+
+
 def _remote_size(url: str) -> int | None:
     """Fayl hajmi (HEAD so'rovi). Bilib bo'lmasa — None."""
     try:
@@ -580,7 +591,8 @@ def _enable_player_cache() -> bool:
 
 
 def _extract_audio_ydl(ydl: yt_dlp.YoutubeDL, url: str, workdir: Path) -> dict[str, Any]:
-    ydl.params["outtmpl"] = {"default": str(workdir / "audio.%(ext)s")}  # har bir ish o'z papkasiga
+    # Qayta tayinlash (lug'atni o'zgartirmaslik): params boshqa obyektlar bilan bo'lingan bo'lishi mumkin.
+    ydl.params = {**ydl.params, "outtmpl": {"default": str(workdir / "audio.%(ext)s")}}
     info = ydl.extract_info(url, download=False)
     if info.get("_type") == "playlist":
         raise DownloadError("playlist")
@@ -761,14 +773,15 @@ class Downloader:
         self.prefetch_count = prefetch_count  # ro'yxat chiqqanda nechta qo'shiq fonda yuklab qo'yiladi
         self._ready: OrderedDict[str, tuple[AudioFile, float]] = OrderedDict()  # video ID -> (fayl, qachon)
         self._prefetch_tasks: dict[str, asyncio.Future[None]] = {}
-        self._prefetch_running: str | None = None
-        self._prefetch_lock = asyncio.Lock()  # fonda bir vaqtda bittadan: zaif kompyuterni band qilmaslik uchun
+        self._prefetch_active: set[str] = set()  # ayni paytda yuklanayotganlar
+        # Bir vaqtda prefetch_count ta (standart 3): 1, 2, 3-qo'shiq navbatda emas, parallel yuklanadi —
+        # raqam bosilganda uchtasi ham tayyor bo'lishi ancha tezroq (har biri ~5–20 s bo'lsa ham, jami ~20 s).
+        self._prefetch_sem = asyncio.Semaphore(max(1, min(5, prefetch_count)))
         self._prefetch_failed: dict[str, tuple[str, float]] = {}  # vid -> (kind, qachon)
-        self._ydl_used = 0.0
-        # Instagram uchun yt-dlp bot ichida ishlaydi va sessiyani saqlaydi: har safar dasturni
-        # qayta ishga tushirish (~3.5 s) va Instagram'ga qayta ulanish (~1 s) kerak bo'lmaydi.
-        self._ydl: yt_dlp.YoutubeDL | None = None
-        self._ydl_lock = asyncio.Lock()
+        # Instagram/Pinterest ma'lumoti bot ichida, hovuzdagi sessiyalar bilan olinadi: har safar dasturni
+        # qayta ishga tushirish (~3.5 s) va Instagram'ga qayta ulanish (~1 s) kerak bo'lmaydi. Bitta umumiy
+        # obyekt + qulf o'rniga hovuz: ikkinchi odam birinchi postning javobini kutmaydi (osilib qolsa ham).
+        self._direct_pool = YdlPool(DIRECT_OPTS, keep=4, setup=_setup_direct_ydl)
         self._expanded: dict[str, str] = {}  # pin.it/ABC -> pin linki (qayta ochmaslik uchun)
         self.instagram_cookies: Path | None = None  # bot uchun alohida Instagram akkauntining cookie fayli
         self.youtube_cookies: Path | None = None    # Render kabi serverlarda YouTube "not a bot" dan o'tish uchun
@@ -810,16 +823,22 @@ class Downloader:
         else:
             thumb = asyncio.get_running_loop().create_future()
             thumb.set_result(False)
+        # Muqova oqimi fonda: yuklash xato bo'lsa, uning tugashini (10 s gacha) kutmaymiz — bekor qilamiz.
+        thumb.add_done_callback(lambda task: None if task.cancelled() else task.exception())
         try:
             info = await self._download_audio_retrying(url, workdir)
         except asyncio.TimeoutError:
+            thumb.cancel()
             raise DownloadError("timeout") from None
         except yt_dlp.utils.DownloadError as exc:
+            thumb.cancel()
             kind = classify_error(str(exc))
             logger.warning("Qo'shiq yuklanmadi (%s): %s", kind, str(exc)[-600:])
             raise DownloadError(kind, str(exc)[-600:]) from None
-        finally:
-            has_thumb = await thumb
+        except BaseException:
+            thumb.cancel()
+            raise
+        has_thumb = await thumb
         files = [p for p in sorted(workdir.glob("audio.*")) if p.suffix.lower() in AUDIO_EXT]
         if not files or files[0].stat().st_size > self.max_bytes:
             raise DownloadError("too_big")  # yt-dlp katta faylni jim o'tkazib yuboradi
@@ -891,20 +910,25 @@ class Downloader:
     # ------------------------------------------------------------ oldindan yuklash
 
     def prefetch(self, vids: list[str]) -> None:
-        """Qo'shiqlarni fonda yuklab qo'yadi (bittadan, navbat bilan). Natija kutilmaydi."""
-        for vid in vids:
+        """Qo'shiqlarni fonda yuklab qo'yadi (birinchi darhol, qolgani PREFETCH_STAGGER dan keyin parallel).
+
+        Natija kutilmaydi.
+        """
+        for n, vid in enumerate(vids):
             if vid in self._ready or vid in self._prefetch_tasks:
                 continue
-            task = asyncio.ensure_future(self._prefetch_one(vid))
+            task = asyncio.ensure_future(self._prefetch_one(vid, first=n == 0))
             self._prefetch_tasks[vid] = task
             task.add_done_callback(lambda _, vid=vid: self._prefetch_tasks.pop(vid, None))
 
     def _prefetch_dir(self, vid: str) -> Path:
         return self.tmp_dir / "audio-cache" / vid
 
-    async def _prefetch_one(self, vid: str) -> None:
-        async with self._prefetch_lock:  # bittadan: navbat joyini olmaydi, odamlarning ishlari uni kutmaydi
-            self._prefetch_running = vid
+    async def _prefetch_one(self, vid: str, first: bool = False) -> None:
+        if not first:
+            await asyncio.sleep(PREFETCH_STAGGER)
+        async with self._prefetch_sem:  # navbat joyini olmaydi: odamlarning ishlari uni kutmaydi
+            self._prefetch_active.add(vid)
             folder = self._prefetch_dir(vid)
             started = time.monotonic()
             try:
@@ -917,7 +941,7 @@ class Downloader:
                 shutil.rmtree(folder, ignore_errors=True)
                 return
             finally:
-                self._prefetch_running = None
+                self._prefetch_active.discard(vid)
             self._prefetch_failed.pop(vid, None)
             self._ready[vid] = (song, time.monotonic())
             logger.info("Oldindan yuklandi: %s, %.1f s", vid, time.monotonic() - started)
@@ -951,7 +975,7 @@ class Downloader:
         """
         task = self._prefetch_tasks.get(vid)
         if task is not None:
-            if self._prefetch_running == vid:
+            if vid in self._prefetch_active:
                 with contextlib.suppress(asyncio.TimeoutError):
                     await asyncio.wait_for(asyncio.shield(task), PREFETCH_WAIT)
             else:
@@ -1109,7 +1133,7 @@ class Downloader:
     @staticmethod
     async def _photo_pin(photos: asyncio.Future[list[str]]) -> FetchResult | None:
         try:
-            urls = await asyncio.wait_for(photos, INFO_TIMEOUT)
+            urls = await asyncio.wait_for(photos, PIN_PHOTO_TIMEOUT)
         except Exception as exc:  # noqa: BLE001 — ro'yxat olinmasa, oddiy yuklash ishlaydi
             logger.info("Pinterest rasmlari ro'yxati olinmadi: %r", exc)
             return None
@@ -1143,66 +1167,57 @@ class Downloader:
             return
         logger.info("YouTube bilan aloqa tayyor (%.1f s)", time.monotonic() - started)
 
-    def _shared_ydl(self) -> Any:
-        now = time.monotonic()
-        if self._ydl is not None and now - self._ydl_used > MAX_IDLE:
-            # Uzoq ishlatilmagan: ulanishlari o'lik bo'lishi mumkin (masalan, kompyuter uxlagan).
-            with contextlib.suppress(Exception):
-                self._ydl.close()
-            self._ydl = None
-        self._ydl_used = now
-        if self._ydl is None:
-            self._ydl = yt_dlp.YoutubeDL(DIRECT_OPTS)
-            _skip_instagram_precheck(self._ydl)
-            _read_instagram_music(self._ydl)
-        return self._ydl
-
     async def warm_up(self) -> None:
         """Bot yoqilganda Instagram bilan aloqani oldindan ochadi: birinchi link ham ~2 s tezroq keladi.
 
         Ochilmasa (internet yo'q va h.k.) — hech narsa buzilmaydi: birinchi link aloqani o'zi ochadi.
         """
         started = time.monotonic()
-        async with self._ydl_lock:
-            ydl = self._shared_ydl()
-            try:
-                await asyncio.wait_for(asyncio.to_thread(_open_instagram, ydl), INFO_TIMEOUT)
-            except Exception as exc:
-                self._ydl = None
-                logger.info("Instagram oldindan tayyorlanmadi (%s), birinchi link o'zi ochadi", type(exc).__name__)
-                return
+
+        def touch() -> None:
+            with self._direct_pool.get() as ydl:
+                _open_instagram(ydl)
+
+        try:
+            await asyncio.wait_for(asyncio.to_thread(touch), INFO_TIMEOUT)
+        except Exception as exc:  # noqa: BLE001 — tayyorlanmasa, birinchi link o'zi ochadi
+            logger.info("Instagram oldindan tayyorlanmadi (%s), birinchi link o'zi ochadi", type(exc).__name__)
+            return
         logger.info("Instagram bilan aloqa tayyor (%.1f s)", time.monotonic() - started)
 
     async def _extract(self, url: str) -> dict[str, Any]:
-        """Sahifa ma'lumoti (yuklamasdan). Bir vaqtda bittadan: yt-dlp obyekti umumiy.
+        """Sahifa ma'lumoti (yuklamasdan). Hovuzdan obyekt olinadi: parallel so'rovlar bir-birini kutmaydi.
 
         Javob kelmasa yoki tarmoq xatosi bo'lsa — yangi ulanish bilan yana 1 marta (jami ~60 s gacha).
+        Vaqt tugaganda oqim orqada qolishi mumkin: uning sessiyasi hovuzga qaytarilmaydi (discard).
         """
         host = urlsplit(url).hostname or "?"
-        async with self._ydl_lock:
-            for attempt in (1, 2):
-                ydl = self._shared_ydl()
-                try:
-                    return await asyncio.wait_for(
-                        asyncio.to_thread(ydl.extract_info, url, download=False), ATTEMPT_TIMEOUT)
-                except asyncio.TimeoutError:
-                    self._ydl = None  # osilib qolgan sessiya tashlanadi, keyingisi yangi ulanish ochadi
-                    logger.warning("%s: %d s da javob kelmadi (%d-urinish)", host, ATTEMPT_TIMEOUT, attempt)
-                    if attempt == 2:
-                        raise DownloadError("timeout") from None
-                except yt_dlp.utils.DownloadError as exc:
-                    text = str(exc)
-                    if attempt == 1 and is_network_error(text):
-                        self._ydl = None
-                        logger.warning("%s: tarmoq xatosi, yangi ulanish bilan qayta urinaman: %s", host, text[-300:])
-                        continue
-                    kind = classify_error(text)
-                    if kind == "unreachable":
-                        logger.warning("%s: SSL sertifikati mos kelmadi — tarmoq filtri (masalan, DNS) saytni "
-                                       "to'sgan bo'lishi mumkin. Qayta urinilmaydi", host)
-                    else:
-                        logger.warning("yt_dlp xatosi (%s): %s", kind, text[-600:])
-                    raise DownloadError(kind, text[-600:]) from None
+        for attempt in (1, 2):
+            drop = {"drop": False}
+
+            def run() -> dict[str, Any]:
+                with self._direct_pool.get(discard=lambda: drop["drop"]) as ydl:
+                    return ydl.extract_info(url, download=False)
+
+            try:
+                return await asyncio.wait_for(asyncio.to_thread(run), ATTEMPT_TIMEOUT)
+            except asyncio.TimeoutError:
+                drop["drop"] = True  # osilib qolgan sessiya tashlanadi, keyingisi yangi ulanish ochadi
+                logger.warning("%s: %d s da javob kelmadi (%d-urinish)", host, ATTEMPT_TIMEOUT, attempt)
+                if attempt == 2:
+                    raise DownloadError("timeout") from None
+            except yt_dlp.utils.DownloadError as exc:
+                text = str(exc)
+                if attempt == 1 and is_network_error(text):
+                    logger.warning("%s: tarmoq xatosi, yangi ulanish bilan qayta urinaman: %s", host, text[-300:])
+                    continue
+                kind = classify_error(text)
+                if kind == "unreachable":
+                    logger.warning("%s: SSL sertifikati mos kelmadi — tarmoq filtri (masalan, DNS) saytni "
+                                   "to'sgan bo'lishi mumkin. Qayta urinilmaydi", host)
+                else:
+                    logger.warning("yt_dlp xatosi (%s): %s", kind, text[-600:])
+                raise DownloadError(kind, text[-600:]) from None
         raise DownloadError("timeout")
 
     def cookies_for(self, url: str) -> Path | None:
@@ -1255,21 +1270,26 @@ class Downloader:
                 copy.unlink(missing_ok=True)
 
     async def save_remote(self, items: list[Any], workdir: Path) -> list[Any]:
-        """Telegram manzildan faylni ololmasa: fayllarni o'zimiz yuklab olamiz (keyin oddiy yuboriladi)."""
-        result: list[Any] = []
-        for n, item in enumerate(items, start=1):
+        """Telegram manzildan faylni ololmasa: fayllarni o'zimiz yuklab olamiz (keyin oddiy yuboriladi).
+
+        Fayllar bir vaqtda yuklanadi (4 tagacha): 10 ta rasmli albomda ketma-ketdan ~4 baravar tez.
+        """
+        sem = asyncio.Semaphore(4)
+
+        async def one(n: int, item: Any) -> Any:
             if not isinstance(item, RemoteFile):
-                result.append(item)
-                continue
+                return item
             path = workdir / f"remote-{n:02}.{'mp4' if item.kind == 'video' else 'jpg'}"
-            await asyncio.to_thread(_save_url, item.local_url or item.url, path, self.max_bytes)
-            local = MediaFile(path, item.kind, item.duration, item.width, item.height)
-            if item.kind == "video":
-                duration, width, height = await probe_video(path)
-                local.duration, local.width, local.height = (
-                    duration or item.duration, width or item.width, height or item.height)
-            result.append(local)
-        return result
+            async with sem:
+                await asyncio.to_thread(_save_url, item.local_url or item.url, path, self.max_bytes)
+                local = MediaFile(path, item.kind, item.duration, item.width, item.height)
+                if item.kind == "video":
+                    duration, width, height = await probe_video(path)
+                    local.duration, local.width, local.height = (
+                        duration or item.duration, width or item.width, height or item.height)
+                return local
+
+        return list(await asyncio.gather(*(one(n, item) for n, item in enumerate(items, start=1))))
 
     async def reachable(self, url: str) -> bool:
         """Sayt botning internetida ochiladimi. Natija 5 daqiqa eslab qolinadi."""
@@ -1365,6 +1385,7 @@ class Downloader:
                 "-S", f"res:{res},vcodec:h264,acodec:aac,ext:mp4:m4a",
                 "--merge-output-format", "mp4",
                 "--remux-video", "mp4",
+                "--concurrent-fragments", "4",  # DASH bo'laklari parallel: katta videoda sezilarli tezroq
                 # Hajmi oldindan ma'lum bo'lsa, katta fayl umuman yuklanmaydi (yt-dlp jim o'tkazib yuboradi).
                 "--max-filesize", str(self.max_bytes),
                 "-o", str(workdir / "%(autonumber)02d.%(ext)s"),
@@ -1396,21 +1417,29 @@ class Downloader:
             selected = sum(1 for line in out.splitlines() if line.startswith("RES "))
             chosen = _chosen_res(out)
 
-            files = []
             title = next((e.get("title") for e in entries if e.get("title")), "")
+            pairs: list[tuple[dict[str, Any], Path]] = []
             for data in entries:
                 path = Path(data["filepath"])
                 if path.stat().st_size > self.max_bytes:
                     path.unlink(missing_ok=True)
                     continue
-                # Ba'zi saytlar (Instagram) uzunlikni bermaydi: fayldan o'qiymiz.
-                duration, width, height = await probe_video(path)
+                pairs.append((data, path))
+            # Ma'lumot JSON da to'liq bo'lsa ffprobe shart emas (har faylga jarayon ~0.1–0.3 s).
+            # Yetishmayotganlari (ba'zi saytlar uzunlik/eni bermaydi) bir vaqtda o'qiladi.
+            missing = [i for i, (data, _) in enumerate(pairs)
+                       if not (data.get("duration") and data.get("width") and data.get("height"))]
+            probed = await asyncio.gather(*(probe_video(pairs[i][1]) for i in missing)) if missing else []
+            by_index = dict(zip(missing, probed))
+            files = []
+            for i, (data, path) in enumerate(pairs):
+                duration, width, height = by_index.get(i, (None, None, None))
                 files.append(MediaFile(
                     path=path,
                     kind="video",
-                    duration=duration or (int(data["duration"]) if data.get("duration") else None),
-                    width=width or data.get("width"),
-                    height=height or data.get("height"),
+                    duration=(int(data["duration"]) if data.get("duration") else None) or duration,
+                    width=data.get("width") or width,
+                    height=data.get("height") or height,
                 ))
             if files:
                 return FetchResult(files=files, title=title, song=song_hint(entries[0]) if len(entries) == 1 else None)
@@ -1442,7 +1471,7 @@ class Downloader:
         ]
         with self._cookie_copy(cookies) as account:
             out, err = await run_tool(GALLERY_DL, [*account, *args], DOWNLOAD_TIMEOUT, check=False)
-        files = []
+        found: list[MediaFile] = []
         for line in out.splitlines():
             path = Path(line.strip())
             if not line.strip() or line.startswith("#") or not path.is_file() or workdir not in path.parents:
@@ -1450,10 +1479,11 @@ class Downloader:
             kind = kind_of(path)
             if kind is None:
                 continue
-            item = MediaFile(path=path, kind=kind)
-            if kind == "video":
-                item.duration, item.width, item.height = await probe_video(path)
-            files.append(item)
+            found.append(MediaFile(path=path, kind=kind))
+        videos = [i for i, item in enumerate(found) if item.kind == "video"]
+        for i, meta in zip(videos, await asyncio.gather(*(probe_video(found[i].path) for i in videos))):
+            found[i].duration, found[i].width, found[i].height = meta
+        files = found
         if not files and err.strip():
             logger.warning("gallery-dl hech narsa yuklamadi: %s", err.strip()[-600:])
         return files

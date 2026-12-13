@@ -28,7 +28,7 @@ Hammasi tekin vositalar bilan ishlaydi.
     yuborilgan 2-, 3-link, fayl yoki bosilgan tugma **darhol, alohida** boshlanadi. Bittasi sekin yoki
     osilib qolsa ham (masalan, 106 s lik video), qolganlari uni kutmaydi. "Navbatingiz: 2-o'rin" kabi
     sanoqlar yo'q. Chegara: bir odamning bir vaqtdagi ishlari 20 tagacha (21-si: "📥 Ishlaringiz ko'p...").
-  - Kompyuterni zo'riqtirmaslik uchun bir vaqtda `MAX_PARALLEL` ta (standart 2 ta) **yuklash** bo'ladi.
+  - Kompyuterni zo'riqtirmaslik uchun bir vaqtda `MAX_PARALLEL` ta (standart 4 ta, `.env` da) **yuklash** bo'ladi.
     Yuklash joyi faqat yuklash paytida band: Telegram'ga sekin yuborilayotgan video boshqalarning yuklashini
     to'xtatmaydi. Ikkalasi ham osilib qolsa, uchinchisi ⏳ bilan kutadi (har bir yuklashning vaqt chegarasi bor).
   - **Sayt vaqtincha javob bermasa** (vaqt tugadi, "ruxsat bermadi", noma'lum xato), bot 10 va 30 soniyadan
@@ -119,7 +119,8 @@ Hammasi tekin vositalar bilan ishlaydi.
   - `1` … `10` — qo'shiqning o'zi keladi: M4A audio (YouTube videosining ovozi), nomi, ijrochisi va
     muqovasi bilan. Yuklash odatda 5–10 soniya; ish davomida ro'yxatga javob tarzida `⏳` turadi.
     Ro'yxat chiqishi bilan **dastlabki 3 ta qo'shiq fonda oldindan yuklab qo'yiladi** (`.env` dagi
-    `PREFETCH_COUNT`, standart 3): `1`–`3` bosilganda yuklash kutilmaydi.
+    `PREFETCH_COUNT`, standart 3): `1` darhol, `2`–`3` 2 soniya keyin parallel boshlanadi (sekin internetda
+    uchtasi bir vaqtda boshlansa, 1-qo'shiq ham sekinlashib ketardi — o'lchangan): `1`–`3` bosilganda yuklash kutilmaydi.
     **Ombor kanali** sozlangan bo'lsa (pastda, 4-bo'lim), tayyor qo'shiqlar kanalga saqlanadi va `1`–`3`
     istalgan odamga ~0.3–1 s da keladi. Bir xil qo'shiqni bir vaqtda ko'p odam so'rasa, u bir marta yuklanadi.
     Bir marta yuborilgan qo'shiq keshga tushadi: keyingi safar darhol keladi. 50 daqiqadan uzun

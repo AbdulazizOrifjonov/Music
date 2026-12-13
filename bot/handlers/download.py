@@ -248,6 +248,8 @@ async def _download_and_send(
             sent = await send_media(bot, chat_id, result.files, await caption(bot, lang), await video_markup(bot, lang),
                                     localize=_localizer(downloader, workdir))
             _log_timing(url, started, prepared)
+            await delete_quietly(status)  # video ko'rindi: ⏳ ovoz saqlanayotganda ham turib qolmasin
+            status = None
             await preparer.keep_sound(sent, result.files)  # fayl hali shu yerda: Shazam uchun ovozi qoladi
     except DownloadError as exc:
         raise _Failed(exc.kind, status, exc.detail) from None

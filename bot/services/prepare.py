@@ -171,33 +171,49 @@ class Preparer:
         return self.sounds.get(uid) if self.sounds is not None else None
 
     async def _prepare(self, uid: str, file_id: str, hint: tuple[str, str] | None, sound_url: str | None) -> None:
-        async with self._lane:
-            self._running = uid
-            started = time.monotonic()
-            try:
-                known = await self.known(uid, wait=False)
-                if known is None:
-                    if hint is not None:
-                        song, how = SongMatch(title=hint[1], artist=hint[0]), "sayt ma'lumotidan"
-                    elif not self.recognizer.limited_recently():
-                        song = await self._listen(file_id, speeds=False, uid=uid, sound_url=sound_url)
-                        how = "Shazam"
-                    else:
-                        logger.info("Qo'shiq fonda topilmadi: Shazam yaqinda band edi (429), tugma qoladi")
-                        return
-                    videos = await self.youtube.videos(f"{song.artist} {song.title}") if song else []
+        started = time.monotonic()
+        known: KnownSong | None = None
+        song: SongMatch | None = None
+        how = ""
+        try:
+            # Lane (bir vaqtda bitta tinglash) faqat Shazamni qamraydi: YouTube variantlarini qidirish
+            # 10+ soniya cho'zilsa ham, keyingi videolarning fonda tayyorlanishi to'xtamaydi.
+            async with self._lane:
+                self._running = uid
+                try:
+                    known = await self.known(uid, wait=False)
+                    if known is None:
+                        if hint is not None:
+                            song, how = SongMatch(title=hint[1], artist=hint[0]), "sayt ma'lumotidan"
+                        elif not self.recognizer.limited_recently():
+                            song = await self._listen(file_id, speeds=False, uid=uid, sound_url=sound_url)
+                            how = "Shazam"
+                        else:
+                            logger.info("Qo'shiq fonda topilmadi: Shazam yaqinda band edi (429), tugma qoladi")
+                            return
+                        # Avval qo'shiqning o'zi (variantsiz): tugma bosilsa ham darhol ishlatiladi,
+                        # ro'yxat known() orqali yangilanadi.
+                        await self.save(uid, song, [], speeds=False)
+                finally:
+                    self._running = None
+            if known is None:
+                videos = await self.youtube.videos(f"{song.artist} {song.title}") if song else []
+                if song:
                     await self.save(uid, song, videos, speeds=False)
-                    known = KnownSong(song, videos)
-                    logger.info("Qo'shiq fonda %s: %s, %.1f s (tugma bosilishini kutadi)", how,
-                                "topildi" if song else "topilmadi", time.monotonic() - started)
-                if known.song is not None:
-                    await self.prefetch(video_ids(known.videos), with_video=True)
-            except _Skip as exc:
-                logger.info("Oldindan topish o'tkazib yuborildi: %s", exc)
-            except Exception as exc:  # noqa: BLE001 — fon ishi: xato bo'lsa, tugma bosilganda oddiy yo'l ishlaydi
-                logger.info("Qo'shiq oldindan topilmadi: %r", exc)
-            finally:
-                self._running = None
+                known = KnownSong(song, videos)
+                logger.info("Qo'shiq fonda %s: %s, %.1f s (tugma bosilishini kutadi)", how,
+                            "topildi" if song else "topilmadi", time.monotonic() - started)
+            elif known.song is not None and not known.videos:
+                videos = await self.youtube.videos(f"{known.song.artist} {known.song.title}")
+                if videos:
+                    await self.save(uid, known.song, videos)
+                    known = KnownSong(known.song, videos)
+            if known.song is not None:
+                await self.prefetch(video_ids(known.videos), with_video=True)
+        except _Skip as exc:
+            logger.info("Oldindan topish o'tkazib yuborildi: %s", exc)
+        except Exception as exc:  # noqa: BLE001 — fon ishi: xato bo'lsa, tugma bosilganda oddiy yo'l ishlaydi
+            logger.info("Qo'shiq oldindan topilmadi: %r", exc)
 
     async def _listen(
         self, file_id: str, ext: str = ".mp4", speeds: bool = True, uid: str | None = None,

@@ -109,6 +109,10 @@ class Database:
         self._conn.row_factory = aiosqlite.Row
         await self._conn.execute("PRAGMA journal_mode=WAL")
         await self._conn.execute("PRAGMA foreign_keys=ON")
+        # WAL bilan NORMAL yetarli (to'liq quvvatdan tezroq yozadi, elektr uzilsa ham baza buzilmaydi).
+        await self._conn.execute("PRAGMA synchronous=NORMAL")
+        await self._conn.execute("PRAGMA cache_size=-16000")  # 16 MB kesh: kesh so'rovlari xotiradan
+        await self._conn.execute("PRAGMA temp_store=MEMORY")
         await self._migrate()
 
     async def close(self) -> None:

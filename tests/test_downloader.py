@@ -654,7 +654,7 @@ async def test_extract_keeps_one_session(tmp_path, fake_ydl):
     await d.direct("https://www.instagram.com/reel/b/")
     assert len(fake_ydl.made) == 1  # dastur va Instagram sessiyasi qayta ochilmadi
     assert fake_ydl.made[0].urls == ["https://www.instagram.com/reel/a/", "https://www.instagram.com/reel/b/"]
-    assert fake_ydl.made[0].opts is dl.DIRECT_OPTS
+    assert fake_ydl.made[0].opts == dl.DIRECT_OPTS  # mazmuni bir xil (hovuz har obyektga nusxa beradi)
 
 
 async def test_extract_errors_are_classified(tmp_path, fake_ydl):
@@ -1144,7 +1144,8 @@ async def test_site_block_is_not_retried(tmp_path, fake_ydl):
 async def test_idle_session_is_replaced(tmp_path, fake_ydl, monkeypatch):
     d = Downloader(tmp_path, 50 * MB)
     await d.direct("https://www.instagram.com/reel/a/")
-    d._ydl_used -= dl.MAX_IDLE + 1  # 5 daqiqadan ko'p ishlatilmadi (masalan, kompyuter uxladi)
+    first, used = d._direct_pool._free.get_nowait()
+    d._direct_pool._free.put((first, used - ydl_pool.MAX_IDLE - 1))  # 5 daqiqadan ko'p ishlatilmadi
     await d.direct("https://www.instagram.com/reel/b/")
     assert len(fake_ydl.made) == 2
 

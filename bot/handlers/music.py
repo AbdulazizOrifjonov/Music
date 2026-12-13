@@ -336,12 +336,14 @@ async def _fetch(bot: Bot, media: Media, workdir: Path) -> Path:
 
 async def _run_media_job(
     bot: Bot, source: Message, media: Media, window: Message | None, lang: str | None, status_key: str,
-    downloader: Downloader, queue: JobQueue, work, local: Path | None = None,
+    downloader: Downloader, queue: JobQueue, work, local: Path | None = None, after=None,
 ) -> Message | None:
     """Umumiy qolip: 20 MB tekshiruvi -> holat xabari -> navbat -> vaqtinchalik papka -> work(path, workdir).
 
     work() qaytargan matn yoki Card holat xabarining o'zida chiqadi; None — natija alohida yuborilgan,
     holat xabari o'chadi. Tushunarli xato bo'lsa — holat xabari xato matniga aylanadi.
+    after(status) berilsa va work() None qaytarsa — navbat joyi bo'shatilgach va papka yopilgach
+    ishlaydi: YouTube qidiruvi va Telegram'ga yuborish boshqa yuklashlarni kutdirmaydi.
     local — kompyuterda saqlangan ovoz (bot yuborgan video): Telegram'dan yuklanmaydi, 20 MB chegarasi yo'q.
     """
     if local is None and media.size and media.size > TG_FILE_LIMIT:
@@ -357,6 +359,8 @@ async def _run_media_job(
             async with downloader.job_dir() as workdir:
                 path = local or await _fetch(bot, media, workdir)
                 done = await work(path, workdir, status)
+        if done is None and after is not None:
+            done = await after(status)
     except MediaError as exc:
         await status.edit_text(t(lang, MEDIA_ERRORS.get(exc.kind, "err_bad_file")))
         return None
@@ -410,7 +414,9 @@ async def recognize_song(
         logger.info("Qo'shiq tayyor turgan edi (Shazam'siz): %.1f s", time.monotonic() - started)
         return shown
 
-    async def work(path: Path, workdir: Path, status: Message) -> str | Card:
+    heard: list[SongMatch | None] = []
+
+    async def work(path: Path, workdir: Path, status: Message) -> str | Card | None:
         started = time.monotonic()
         try:
             song = await recognizer.recognize_file(path, workdir)
@@ -426,12 +432,17 @@ async def recognize_song(
                 return t(lang, "shazam_busy")
             raise
         logger.info("Shazam: %s, %.1f s", "topildi" if song else "topilmadi", time.monotonic() - started)
-        return await _song_result(bot, song, media, lang, preparer, youtube, status)
+        heard.append(song)
+        return None  # variantlar qidiruvi navbat joyisiz, after() da (pastda)
+
+    async def after(status: Message) -> str | Card:
+        return await _song_result(bot, heard[0], media, lang, preparer, youtube, status)
 
     local = preparer.sound_for(media.unique_id)  # bot yuborgan video: ovozi saqlangan, Telegram'dan olinmaydi
     if local is not None:
         logger.info("Qo'shiq saqlangan ovozdan tinglanadi (Telegram'dan yuklanmaydi)")
-    return await _run_media_job(bot, source, media, window, lang, "listening", downloader, queue, work, local)
+    return await _run_media_job(bot, source, media, window, lang, "listening", downloader, queue, work, local,
+                                after=after)
 
 
 async def _song_result(
@@ -547,18 +558,32 @@ async def extract_audio_job(
     local — kompyuterda saqlangan ovoz (bot yuborgan video): Telegram'dan yuklanmaydi. title — fayl nomi uchun.
     """
     sent: list[int] = []
+    made: list[tuple[Path, float | None]] = []
 
     async def work(path: Path, workdir: Path, status: Message) -> None:
-        out = workdir / _audio_name(media, title)
-        info = await extract_audio(path, out)
-        msg = await bot.send_audio(
-            source.chat.id, FSInputFile(out, filename=out.name), caption=t(lang, "audio_ready", bot=await bot_name(bot)),
-            title=(title or None) and title[:64], duration=round(info.duration) if info.duration else None,
-            reply_parameters=_reply_to(source), request_timeout=UPLOAD_TIMEOUT,
-        )
-        sent.append(msg.message_id)
+        # Fayl vaqtinchalik papkadan tashqarida: yuborish navbat joyisiz, after() da bo'ladi.
+        out = downloader.tmp_dir / f"extract-{secrets.token_hex(6)}.m4a"
+        try:
+            info = await extract_audio(path, out)
+        except BaseException:
+            out.unlink(missing_ok=True)
+            raise
+        made.append((out, info.duration))
 
-    await _run_media_job(bot, source, media, window, lang, "extracting", downloader, queue, work, local)
+    async def after(status: Message) -> None:
+        out, duration = made[0]
+        try:
+            msg = await bot.send_audio(
+                source.chat.id, FSInputFile(out, filename=_audio_name(media, title)),
+                caption=t(lang, "audio_ready", bot=await bot_name(bot)),
+                title=(title or None) and title[:64], duration=round(duration) if duration else None,
+                reply_parameters=_reply_to(source), request_timeout=UPLOAD_TIMEOUT,
+            )
+            sent.append(msg.message_id)
+        finally:
+            out.unlink(missing_ok=True)
+
+    await _run_media_job(bot, source, media, window, lang, "extracting", downloader, queue, work, local, after=after)
     return sent[0] if sent else None
 
 
@@ -778,11 +803,21 @@ async def _find_card_lyrics(
     # song_lyrics nusxalangan test obyektlarida ham, real LyricsFinder da ham to'g'ri ishlaydi.
     patched = "song_lyrics" in getattr(lyrics_finder, "__dict__", {})
     if not patched and hasattr(lyrics_finder, "fast_lyrics") and hasattr(lyrics_finder, "slow_lyrics"):
-        # Avval asosiy va muqobil ijrochini tezkor manbalarda (LRCLIB + Genius) sinaymiz; YouTube izohi oxirida.
-        for a, s in [(artist, title), *alts]:
-            if text := await lyrics_finder.fast_lyrics(a, s):
-                return text
-        for a, s in [(artist, title), *alts]:
+        combos = [(artist, title), *alts]
+        # Asosiy va muqobil ijrochilar tezkor manbalarda bir vaqtda: birinchi topilgan matn qaytadi.
+        tasks = [asyncio.ensure_future(lyrics_finder.fast_lyrics(a, s)) for a, s in combos]
+        try:
+            pending = set(tasks)
+            while pending:
+                done, pending = await asyncio.wait(pending, return_when=asyncio.FIRST_COMPLETED)
+                for task in tasks:  # bir vaqtda tugaganlarda asosiy ijrochi ustun
+                    if task in done and (text := task.result()):
+                        return text
+        finally:
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+        for a, s in combos:  # YouTube izohi oxirida
             if text := await lyrics_finder.slow_lyrics(a, s):
                 return text
         return None

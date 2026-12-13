@@ -217,6 +217,8 @@ YOUTUBE_OPTS = {
     "no_warnings": True,
     "extract_flat": True,  # faqat ro'yxat: videolarning o'zi ochilmaydi (tez)
     "skip_download": True,
+    "socket_timeout": 10,  # javobsiz ulanish tez aniqlanadi: oqim hovuzda osilib qolmaydi
+    "retries": 1,
     "allowed_extractors": ["youtube:search"],  # faqat YouTube qidiruvi
 }
 
@@ -240,12 +242,24 @@ class YoutubeSearch:
         self._pool = YdlPool(YOUTUBE_OPTS)
         self._clock = clock
         self._found: OrderedDict[str, _Found] = OrderedDict()
+        self._inflight: dict[tuple[str, int], asyncio.Future[dict[str, Any] | None]] = {}
         # Baza (get_result/set_result): natija bot qayta yoqilgandan keyin ham turadi. None — faqat xotirada.
         self.store: Any = None
 
     def _search(self, query: str, count: int = SEARCH_BATCH) -> dict[str, Any]:
         with self._pool.get() as ydl:
             return ydl.extract_info(f"ytsearch{count}:{query}", download=False) or {}
+
+    async def _search_shared(self, key: str, asked: int, query: str) -> dict[str, Any] | None:
+        """Bir xil so'rov bir vaqtda bitta: ikkinchi odam tugagan qidiruvni kutadi, qayta so'ramaydi."""
+        flight = (key, asked)
+        task = self._inflight.get(flight)
+        if task is None:
+            task = asyncio.ensure_future(
+                _safely("YouTube", self._search, query, asked, timeout=YT_SEARCH_TIMEOUT))
+            self._inflight[flight] = task
+            task.add_done_callback(lambda _: self._inflight.pop(flight, None))
+        return await asyncio.shield(task)
 
     async def warm_up(self) -> None:
         """Bot yoqilganda YouTube bilan aloqani oldindan ochadi: birinchi qidiruv ham tez bo'ladi."""
@@ -262,7 +276,7 @@ class YoutubeSearch:
             self._found.move_to_end(key)
             return found.videos
         asked = min(MAX_SEARCH, found.asked + SEARCH_BATCH if found else SEARCH_BATCH)
-        data = await _safely("YouTube", self._search, query, asked, timeout=YT_SEARCH_TIMEOUT)
+        data = await self._search_shared(key, asked, query)
         if not data:  # tarmoq xatosi: eslab qolinmaydi, keyingi safar qayta so'raladi
             return found.videos if found else []
         videos = parse_videos(data, limit=MAX_SEARCH)
@@ -292,8 +306,15 @@ class YoutubeSearch:
         return found
 
     async def videos(self, query: str) -> list[YoutubeVideo]:
-        """Topilgan qo'shiqning YouTube'dagi variantlari (asl, sekinlashtirilgan, uzaytirilgan...)."""
-        return (await self.results(query, MAX_RESULTS))[:MAX_RESULTS]
+        """Topilgan qo'shiqning YouTube'dagi variantlari (asl, sekinlashtirilgan, uzaytirilgan...).
+
+        Bo'sh bo'lsa — yana bir marta: birinchi qidiruv tarmoqda uzilgan bo'lishi mumkin
+        (xato eslab qolinmaydi, ikkinchisi odatda ~1 s da tugaydi).
+        """
+        found = (await self.results(query, MAX_RESULTS))[:MAX_RESULTS]
+        if not found:
+            found = (await self.results(query, MAX_RESULTS))[:MAX_RESULTS]
+        return found
 
 
 def _song_key(hit: SongHit) -> tuple[str, str]:
