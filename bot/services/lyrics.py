@@ -12,10 +12,13 @@ import asyncio
 import json
 import logging
 import re
+import shutil
 import time
 import unicodedata
 import urllib.error
 import urllib.request
+import uuid
+from pathlib import Path
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -243,6 +246,8 @@ class YoutubeSearch:
         self._clock = clock
         self._found: OrderedDict[str, _Found] = OrderedDict()
         self._inflight: dict[tuple[str, int], asyncio.Future[dict[str, Any] | None]] = {}
+        # Server IP sini YouTube "bot" deb to‘xtatsa (Render/Oracle), qidiruv shu cookie bilan takrorlanadi.
+        self.cookies: Path | None = None
         # Baza (get_result/set_result): natija bot qayta yoqilgandan keyin ham turadi. None — faqat xotirada.
         self.store: Any = None
 
@@ -250,13 +255,32 @@ class YoutubeSearch:
         with self._pool.get() as ydl:
             return ydl.extract_info(f"ytsearch{count}:{query}", download=False) or {}
 
+    def _search_cookies(self, query: str, count: int = SEARCH_BATCH) -> dict[str, Any]:
+        """Cookie bilan qidiruv (har safar yangi obyekt + cookie nusxasi: fayl bir vaqtda yozilmaydi)."""
+        if self.cookies is None:
+            return {}
+        copy = self.cookies.with_name(f"yt-search-{uuid.uuid4().hex}.txt")
+        try:
+            shutil.copyfile(self.cookies, copy)
+            with yt_dlp.YoutubeDL({**YOUTUBE_OPTS, "cookiefile": str(copy)}) as ydl:
+                return ydl.extract_info(f"ytsearch{count}:{query}", download=False) or {}
+        finally:
+            copy.unlink(missing_ok=True)
+
+    async def _fetch_search(self, query: str, asked: int) -> dict[str, Any] | None:
+        data = await _safely("YouTube", self._search, query, asked, timeout=YT_SEARCH_TIMEOUT)
+        if data is None and self.cookies is not None and self.cookies.is_file():
+            logger.info("YouTube qidiruvi ishlamadi: cookie bilan qayta urinaman")
+            data = await _safely("YouTube (cookie)", self._search_cookies, query, asked,
+                                 timeout=YT_SEARCH_TIMEOUT)
+        return data
+
     async def _search_shared(self, key: str, asked: int, query: str) -> dict[str, Any] | None:
         """Bir xil so'rov bir vaqtda bitta: ikkinchi odam tugagan qidiruvni kutadi, qayta so'ramaydi."""
         flight = (key, asked)
         task = self._inflight.get(flight)
         if task is None:
-            task = asyncio.ensure_future(
-                _safely("YouTube", self._search, query, asked, timeout=YT_SEARCH_TIMEOUT))
+            task = asyncio.ensure_future(self._fetch_search(query, asked))
             self._inflight[flight] = task
             task.add_done_callback(lambda _: self._inflight.pop(flight, None))
         return await asyncio.shield(task)

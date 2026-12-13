@@ -301,6 +301,28 @@ async def test_failed_search_is_not_remembered(monkeypatch):
     assert len(calls) == 2
 
 
+async def test_search_retries_with_cookies_when_server_ip_blocked(tmp_path, monkeypatch):
+    # Render/Oracle kabi server IP ni YouTube "bot" deb to'xtatadi: akkauntsiz qidiruv yiqiladi,
+    # cookie bilan takrorlanganda natija keladi.
+    search = CountingSearch()
+    cookie_file = tmp_path / "youtube_cookies.txt"
+    cookie_file.write_text("# Netscape HTTP Cookie File\n")
+    search.cookies = cookie_file
+    seen = []
+
+    def broken(query, count=20):
+        raise OSError("Sign in to confirm you're not a bot")
+
+    def with_cookies(query, count=20):
+        seen.append((query, count))
+        return {"entries": [entry(1), entry(2)]}
+
+    monkeypatch.setattr(search, "_search", broken)
+    monkeypatch.setattr(search, "_search_cookies", with_cookies)
+    assert [v.title for v in await search.results("Parvona")] == [entry(1)["title"], entry(2)["title"]]
+    assert seen == [("Parvona", 20)]
+
+
 async def test_song_variants_are_ten_at_most():
     assert len(await CountingSearch().videos("Ijrochi Qo'shiq")) == 10
 

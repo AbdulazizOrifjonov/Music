@@ -388,6 +388,7 @@ async def run() -> None:
     )
     if downloader.youtube_cookies is not None:
         logger.info("YouTube cookie ulangan: cheklov bo'lsa, cookie bilan yuklayman")
+    YOUTUBE.cookies = downloader.youtube_cookies  # server IP to'xtatilsa, qidiruv ham cookie bilan urinadi
     bot = Bot(
         token=settings.bot_token.get_secret_value(),
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
