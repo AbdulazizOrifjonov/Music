@@ -70,7 +70,9 @@ PREFETCH_WAIT = 45  # soniya: raqam bosilganda ayni yuklanayotgan qo'shiqni shun
 # sekin internetda uchtasi bir vaqtda boshlansa hammasining tezligi bo'linib ketardi (o'lchangan: 2.3 s o'rniga 8.2 s).
 PREFETCH_STAGGER = 2  # soniya
 PREFETCH_FAIL_TTL = 120  # soniya: fonda xato bo'lgan qo'shiq darhol qaytadan yuklanmaydi
-STANDARD_RES = (360, 480, 720, 1080)
+# 240 ham bor: uzun videoda 360p H.264 + ovoz 50 MB dan oshib ketadi (masalan, 13:47 lik video: 43+24 MB),
+# bot video o'rniga faqat ovoz yuborardi. 240p (~45 MB) sig'adi — video video bo'lib boradi.
+STANDARD_RES = (240, 360, 480, 720, 1080)
 MAX_ITEMS = 20  # bitta postdan ko'pi bilan nechta fayl (2 ta albom)
 
 PHOTO_EXT = {"jpg", "jpeg", "png", "webp"}

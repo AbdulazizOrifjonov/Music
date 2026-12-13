@@ -94,6 +94,20 @@ def test_quality_options_vertical_and_tiny_videos():
     assert [(o.res, o.size) for o in quality_options(unknown, 50 * MB)] == [(360, None)]
 
 
+def test_quality_options_falls_to_240_when_360_too_big():
+    # Uzun video (13:47 sinovi): 360p video 43 MB + ovoz 24 MB = 67 MB > limit, 240p sig'adi.
+    info = VideoInfo(
+        title="x",
+        duration=827,
+        formats=[
+            {"vcodec": "none", "acodec": "mp4a.40.2", "filesize": 24 * MB, "tbr": 233},
+            fmt(640, 360, size=43 * MB),
+            fmt(426, 240, size=21 * MB),
+        ],
+    )
+    assert [(o.res, o.size) for o in quality_options(info, 50 * MB)] == [(240, 45 * MB)]
+
+
 def test_chosen_res():
     assert _chosen_res("RES 1280 720\n{...}") == 720
     assert _chosen_res("RES 1080 1920\n") == 1080
