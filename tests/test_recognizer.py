@@ -138,6 +138,13 @@ async def test_slowed_song_is_tried_too(tmp_path, fake_media):
     assert fake_media[2:] == [(12.5, 0.8), (12.5, 1.25)]
 
 
+async def test_very_sped_up_song_is_tried_too(tmp_path, fake_media):
+    # ×1.5 sped-up: 0.67 tezlikka qaytarilgan parcha topadi (eng mashhur ikki variantdan keyin).
+    r = ScriptedRecognizer([{"matches": []}] * 4 + [SHAZAM_REPLY])
+    assert (await r.recognize_file(tmp_path / "in.mp4", tmp_path)).artist == "Rick Astley"
+    assert fake_media == [12.0, 25.0, (12.5, 0.8), (12.5, 1.25), (12.5, 0.67)]
+
+
 async def test_speed_tries_are_skipped_when_shazam_was_used_recently(tmp_path, fake_media):
     import time
     r = ScriptedRecognizer([{"matches": []}, {"matches": []}, SHAZAM_REPLY])

@@ -341,14 +341,21 @@ def _direct_item(entry: dict[str, Any], site: DirectSite) -> RemoteFile | None:
                  and _cdn_url(f.get("url"), site.hosts)]
         if not ready:
             return None
-        best = ready[-1]  # yt-dlp formatlarni yomonidan yaxshisiga qarab tartiblaydi
+        # Eng tiniq tayyor nusxa: o'lcham (piksel) bo'yicha, teng bo'lsa bitrate bo'yicha.
+        # (Avval ro'yxat oxirgisi olinardi — yt-dlp tartibiga ishonch edi.)
+        best = max(ready, key=lambda f: ((f.get("width") or 0) * (f.get("height") or 0),
+                                        f.get("tbr") or 0, f.get("filesize") or 0))
         duration = entry.get("duration")
         return _remote(best["url"], site, "video", int(duration) if duration else None,
                        best.get("width"), best.get("height"))
     if not site.photos:
         return None
     thumbs = [th for th in entry.get("thumbnails") or [] if _cdn_url(th.get("url"), site.hosts)]
-    return _remote(thumbs[-1]["url"], site, "photo") if thumbs else None  # oxirgisi — eng kattasi
+    if not thumbs:
+        return None
+    sized = [th for th in thumbs if th.get("width") and th.get("height")]
+    best_thumb = max(sized, key=lambda th: th["width"] * th["height"]) if sized else thumbs[-1]
+    return _remote(best_thumb["url"], site, "photo")
 
 
 def _sound_url(entry: dict[str, Any], site: DirectSite) -> str | None:

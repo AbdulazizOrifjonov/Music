@@ -57,14 +57,21 @@ async def probe_media(path: Path) -> MediaInfo:
 
 
 def clip_offsets(duration: float | None) -> list[float]:
-    """Qo'shiqni tanish uchun parchalar qayerdan boshlanadi (ko'pi bilan 2 ta urinish)."""
+    """Qo'shiqni tanish uchun parchalar qayerdan boshlanadi.
+
+    Qisqa yozuvlarda 1–2 ta, 90 soniyadan uzunlarida 3 ta joy: qo'shiq tuzilishining
+    turli qismlari (boshlanish, o'rta, oxirgi xit) qoplanadi — topilm-quvvat ortadi.
+    Har bir qo'shimcha joy faqat oldingilari topilmaganda so'raladi.
+    """
     if not duration or duration <= CLIP_SECONDS + 1:
         return [0.0]  # qisqa yozuv: butunligicha bitta urinish
     last = duration - CLIP_SECONDS
     if duration <= 2 * CLIP_SECONDS:
         return [0.0, round(last, 1)]
-    # Uzun yozuv: boshidagi kirish qismini tashlab, o'rtaroqdan ikki joy.
-    return [round(duration * 0.3, 1), round(min(duration * 0.65, last), 1)]
+    if duration <= 90:
+        # Boshidagi kirish qismini tashlab, o'rtaroqdan ikki joy.
+        return [round(duration * 0.3, 1), round(min(duration * 0.65, last), 1)]
+    return [round(duration * 0.2, 1), round(duration * 0.45, 1), round(min(duration * 0.7, last), 1)]
 
 
 async def cut_clip(src: Path, dst: Path, start: float, rate: float = 1.0) -> None:

@@ -32,7 +32,8 @@ SINE_IN = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3"]
         (25, [0.0, 10.0]),
         (30, [0.0, 15.0]),
         (40, [12.0, 25.0]),  # ikkinchi parcha oxiridan chiqib ketmaydi
-        (200, [60.0, 130.0]),
+        (120, [24.0, 54.0, 84.0]),  # uzun yozuv: uchta joy (boshi, o'rtasi, oxirgi xit)
+        (200, [40.0, 90.0, 140.0]),
     ],
 )
 def test_clip_offsets(duration, expected):

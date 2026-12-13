@@ -531,6 +531,31 @@ async def test_direct_reel_gives_ready_mp4(tmp_path, monkeypatch):
     assert opts["allowed_extractors"] == ["default", "-generic"]  # "istalgan sahifa" ekstraktori o'chiq
 
 
+def test_direct_item_picks_sharpest_ready_mp4_regardless_of_order():
+    # Tartib qanday bo'lmasin, eng katta tayyor MP4 olinadi (eng tiniq sifat).
+    entry = {"duration": 16.2, "formats": [
+        {"format_id": "big", "ext": "mp4", "protocol": "https", "url": f"{CDN}/big.mp4",
+         "width": 1080, "height": 1920},
+        {"format_id": "dash-2v", "ext": "mp4", "protocol": "https", "vcodec": "vp09", "acodec": "none",
+         "width": 1080, "height": 1920, "url": f"{CDN}/video-only.mp4"},
+        {"format_id": "small", "ext": "mp4", "protocol": "https", "url": f"{CDN}/small.mp4",
+         "width": 480, "height": 854},
+    ]}
+    item = dl._direct_item(entry, dl.DIRECT_SITES["instagram"])
+    assert item is not None and item.kind == "video" and item.url.endswith("/big.mp4")
+    assert (item.width, item.height) == (1080, 1920)
+
+
+def test_direct_item_picks_largest_photo_thumbnail():
+    entry = {"formats": [], "thumbnails": [
+        {"url": f"{CDN}/large.jpg", "width": 1080, "height": 1350},
+        {"url": f"{CDN}/small.jpg", "width": 320, "height": 400},
+        {"url": f"{CDN}/medium.jpg", "width": 640, "height": 800},
+    ]}
+    item = dl._direct_item(entry, dl.DIRECT_SITES["instagram"])
+    assert item is not None and item.url.endswith("/large.jpg")
+
+
 async def test_direct_reel_gives_its_small_sound_for_shazam(tmp_path, monkeypatch):
     fake, _ = fake_json(REEL)
     monkeypatch.setattr(Downloader, "_extract", fake)

@@ -20,7 +20,8 @@ logger = logging.getLogger(__name__)
 SHAZAM_TIMEOUT = 15  # soniya, bitta urinish (odatda ~1–1.5 s)
 # Reels/TikTok'da qo'shiq ko'pincha tezlashtirilgan ("sped up") yoki sekinlashtirilgan ("slowed") bo'ladi:
 # Shazam bunday versiyani tanimaydi. Tezligini asliga qaytarib yana bir urinish (faqat Shazam bo'sh bo'lsa).
-SPEED_RATES = (0.8, 1.25)
+# 0.8 — sped-up ×1.25 ni, 1.25 — slowed ×0.8 ni, 0.67 — sped-up ×1.5 ni, 1.5 — slowed ×0.67 ni qaytaradi.
+SPEED_RATES = (0.8, 1.25, 0.67, 1.5)
 
 
 class RecognizerUnavailable(Exception):
