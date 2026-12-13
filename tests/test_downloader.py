@@ -108,6 +108,20 @@ def test_quality_options_falls_to_240_when_360_too_big():
     assert [(o.res, o.size) for o in quality_options(info, 50 * MB)] == [(240, 45 * MB)]
 
 
+def test_quality_options_prefers_https_with_size_over_hls_estimate():
+    # HLS (m3u8_native) formatlarda filesize yo'q, tbr esa sun'iy katta (~71 MB); haqiqiy HTTPS 480p ~25 MB.
+    info = VideoInfo(
+        title="x",
+        duration=827,
+        formats=[
+            {"vcodec": "none", "acodec": "mp4a.40.2", "protocol": "https", "filesize": 13 * MB, "tbr": 129},
+            {**fmt(854, 480, tbr=691), "protocol": "m3u8_native"},
+            {**fmt(854, 480, size=12 * MB, tbr=111), "protocol": "https"},
+        ],
+    )
+    assert [(o.res, o.size) for o in quality_options(info, 50 * MB)] == [(480, 25 * MB)]
+
+
 def test_chosen_res():
     assert _chosen_res("RES 1280 720\n{...}") == 720
     assert _chosen_res("RES 1080 1920\n") == 1080

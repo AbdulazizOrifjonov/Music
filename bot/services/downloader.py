@@ -679,10 +679,22 @@ def _size(fmt: dict[str, Any], duration: float | None) -> int | None:
     return int(size) if size else None
 
 
+def _has_size(fmt: dict[str, Any]) -> bool:
+    return bool(fmt.get("filesize") or fmt.get("filesize_approx"))
+
+
+def _is_hls(fmt: dict[str, Any]) -> bool:
+    return "m3u8" in str(fmt.get("protocol") or "").lower()
+
+
 def quality_options(info: VideoInfo, max_bytes: int) -> list[QualityOption]:
-    """YouTube sifatlari: 360/480/720/1080 dan bori, hajmi limitga sig'adiganlari."""
+    """YouTube sifatlari: 240/360/480/720/1080 dan bori, hajmi limitga sig'adiganlari."""
     audio = [f for f in info.formats if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
-    best_audio = max(audio, key=lambda f: (str(f.get("acodec")).startswith("mp4a"), f.get("tbr") or 0), default=None)
+    best_audio = max(
+        audio,
+        key=lambda f: (str(f.get("acodec")).startswith("mp4a"), not _is_hls(f), _has_size(f), f.get("tbr") or 0),
+        default=None,
+    )
     audio_size = (_size(best_audio, info.duration) or 0) if best_audio else 0
 
     by_res: dict[int, dict[str, Any]] = {}
@@ -691,8 +703,11 @@ def quality_options(info: VideoInfo, max_bytes: int) -> list[QualityOption]:
             continue
         res = min(f["width"], f["height"])  # tik video uchun ham 1080x1920 -> 1080p
         best = by_res.get(res)
-        rank = (str(f.get("vcodec")).startswith("avc1"), f.get("tbr") or 0)  # H.264 afzal
-        if best is None or rank > (str(best.get("vcodec")).startswith("avc1"), best.get("tbr") or 0):
+        # m3u8 (HLS) formatlarda filesize yo'q, tbr esa sun'iy katta chiqib videoni "50 MB dan katta" qilib ko'rsatadi.
+        rank = (str(f.get("vcodec")).startswith("avc1"), not _is_hls(f), _has_size(f), f.get("tbr") or 0)
+        if best is None or rank > (
+            str(best.get("vcodec")).startswith("avc1"), not _is_hls(best), _has_size(best), best.get("tbr") or 0,
+        ):
             by_res[res] = f
 
     targets = [r for r in STANDARD_RES if r in by_res]
@@ -1383,8 +1398,8 @@ class Downloader:
                 *_yt_args(url, fallback=fallback_client, cookies=cookies),
                 "--playlist-items", "1:10",
                 "-f", "bv*+ba/b",
-                # Sifat, keyin iPhone'da ham ochiladigan H.264 + AAC, MP4 afzal.
-                "-S", f"res:{res},vcodec:h264,acodec:aac,ext:mp4:m4a",
+                # Sifat, H.264 + AAC, to'g'ridan-to'g'ri HTTPS (HLS bo'laklaridan ancha tez), MP4 afzal.
+                "-S", f"res:{res},vcodec:h264,acodec:aac,proto:https,ext:mp4:m4a",
                 "--merge-output-format", "mp4",
                 "--remux-video", "mp4",
                 "--concurrent-fragments", "4",  # DASH bo'laklari parallel: katta videoda sezilarli tezroq
