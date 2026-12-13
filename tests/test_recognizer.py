@@ -173,3 +173,39 @@ async def test_rate_limit_during_speed_tries_is_quiet(tmp_path, fake_media):
     r = ScriptedRecognizer([{"matches": []}, {"matches": []}, RateLimited("429"), SHAZAM_REPLY])
     assert await r.recognize_file(tmp_path / "in.mp4", tmp_path) is None  # "topilmadi", xato emas
     assert r.limited_recently() and len(r.replies) == 1
+
+
+# ---------------------------------------------------------------- AudD zaxirasi
+
+class AuddRecognizer(ScriptedRecognizer):
+    """AudD ulangan recognizer: tarmoq o'rniga tayyor javob qaytaradi."""
+
+    def __init__(self, replies):
+        super().__init__(replies)
+        self.audd_token = "test-token"
+        self.audd_calls = 0
+
+    async def _audd(self, clip):
+        self.audd_calls += 1
+        return SongMatch(title="AudD Title", artist="AudD Artist")
+
+
+async def test_audd_rescues_when_shazam_rate_limited(tmp_path, fake_media):
+    from shazamio import RateLimited
+    r = AuddRecognizer([RateLimited("429")])
+    song = await r.recognize_file(tmp_path / "in.mp4", tmp_path)
+    assert song is not None and song.title == "AudD Title"  # 429 xatosi emas, topildi
+    assert r.audd_calls == 1 and r.limited_recently()
+
+
+async def test_audd_tried_when_nothing_found_anywhere(tmp_path, fake_media):
+    r = AuddRecognizer([{"matches": []}] * 6)  # 2 parcha + 4 tezlik sinovi, hammasi bo'sh
+    song = await r.recognize_file(tmp_path / "in.mp4", tmp_path)
+    assert song is not None and song.artist == "AudD Artist"
+    assert r.audd_calls == 1 and fake_media[-1] == 12.5  # o'rtadan parcha AudD ga bordi
+
+
+async def test_audd_tried_when_all_shazam_calls_fail(tmp_path, fake_media):
+    r = AuddRecognizer([ConnectionError("tarmoq"), ValueError("API o'zgardi")])
+    song = await r.recognize_file(tmp_path / "in.mp4", tmp_path)
+    assert song is not None and song.title == "AudD Title"  # RecognizerUnavailable emas

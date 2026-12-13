@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     )
 
     bot_token: SecretStr
+    # AudD (audd.io) musiqa tanish zaxirasi: Shazam band/topilmaganda so'raladi. Kalitsiz — o'chiq.
+    audd_api_key: SecretStr | None = None
     gemini_api_key: SecretStr | None = None
     gemini_model: str = ""
     admin_id: int | None = None

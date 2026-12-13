@@ -394,7 +394,7 @@ async def run() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     bot.session.middleware(RetryAfter())  # Telegram "sekinroq" desa: kutib, qayta yuboradi
-    recognizer = Recognizer()
+    recognizer = Recognizer(settings.audd_api_key.get_secret_value() if settings.audd_api_key else None)
     queue = JobQueue(settings.max_parallel)
     YOUTUBE.store = db  # qidiruv natijalari bot qayta yoqilgandan keyin ham turadi
     sounds = SoundStore(settings.db_path.parent / "sounds")  # videolar ovozi: Shazam uchun Telegram'dan olinmaydi

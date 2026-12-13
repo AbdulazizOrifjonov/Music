@@ -185,7 +185,8 @@ class Preparer:
                     if known is None:
                         if hint is not None:
                             song, how = SongMatch(title=hint[1], artist=hint[0]), "sayt ma'lumotidan"
-                        elif not self.recognizer.limited_recently():
+                        elif not self.recognizer.limited_recently() or self.recognizer.audd_token:
+                            # Shazam band bo'lsa ham AudD zaxirasi fonda urinishi mumkin.
                             song = await self._listen(file_id, speeds=False, uid=uid, sound_url=sound_url)
                             how = "Shazam"
                         else:
