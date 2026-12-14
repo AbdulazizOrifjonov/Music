@@ -21,8 +21,8 @@ from bot.services.lyrics import split_title
 
 logger = logging.getLogger(__name__)
 
-UPLOAD_TIMEOUT = 300  # soniya: 50 MB sekin internetda ham ulgursin
-TG_DOWNLOAD_TIMEOUT = 120  # soniya: foydalanuvchi faylini Telegram'dan olish (20 MB gacha)
+UPLOAD_TIMEOUT = 900  # soniya: 50 MB – 2 GB fayl (Local Bot API) ham sekin internetda ulgursin
+TG_DOWNLOAD_TIMEOUT = 300  # soniya: foydalanuvchi faylini Telegram'dan olish
 # Telegram'dan fayl olish internet sekin bo'lganda uzilishi mumkin (2026-12-10 14:38 da shunday bo'lgan):
 # shuncha soniyadan keyin yana urinamiz (jami 3 marta).
 TG_DOWNLOAD_RETRY = (5, 15)

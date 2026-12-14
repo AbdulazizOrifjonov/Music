@@ -13,9 +13,10 @@ from aiogram import Dispatcher
 from aiohttp.test_utils import TestClient, TestServer
 from pydantic import SecretStr
 
+from bot.config import Settings
 from bot.main import (
     CtrlCGuard, WEBHOOK_PATH, YOUTUBE, _decode_cookies_text, _finish_run, _prepare_cookie_file, _start_http,
-    _start_warm_up, create_web_app, resolve_web_config, webhook_secret,
+    _start_warm_up, create_web_app, make_bot, resolve_web_config, webhook_secret,
 )
 from tests.conftest import TOKEN
 
@@ -201,3 +202,25 @@ def test_prepare_cookie_file_decodes_text_and_base64(tmp_path) -> None:
 
     missing = _prepare_cookie_file(tmp_path / "missing.txt", None, tmp_path / "m.txt", "YOUTUBE_COOKIES", "YouTube")
     assert missing is None
+
+
+async def test_make_bot_uses_local_bot_api_when_configured() -> None:
+    default_bot = make_bot(Settings(_env_file=None, bot_token=TOKEN))
+    try:
+        assert not default_bot.session.api.is_local
+        assert "api.telegram.org" in default_bot.session.api.base
+    finally:
+        await default_bot.session.close()
+
+    local_bot = make_bot(Settings(
+        _env_file=None,
+        bot_token=TOKEN,
+        max_file_mb=2000,
+        telegram_api_url="http://telegram-bot-api:8081",
+        telegram_api_local=True,
+    ))
+    try:
+        assert local_bot.session.api.is_local is True
+        assert local_bot.session.api.base == "http://telegram-bot-api:8081/bot{token}/{method}"
+    finally:
+        await local_bot.session.close()

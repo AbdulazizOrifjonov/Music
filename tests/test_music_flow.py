@@ -193,6 +193,22 @@ async def test_file_over_20mb_is_not_downloaded(tg):
     assert tg.recognizer.calls == []
 
 
+async def test_file_over_20mb_is_allowed_with_local_bot_api(tg, monkeypatch, tmp_path):
+    from aiogram.client.telegram import TelegramAPIServer
+    from aiogram.types import Audio
+
+    await choose(tg)
+    local_file = tmp_path / "big.mp3"
+    local_file.write_bytes(b"audio-bytes")
+    fid = str(local_file)
+    tg.session.files[fid] = b"audio-bytes"
+    monkeypatch.setattr(tg.session, "api", TelegramAPIServer.from_base("http://local:8081", is_local=True))
+    await tg._feed(message=tg.user_message(audio=Audio(
+        file_id=fid, file_unique_id="u", duration=5, file_size=25_000_000, file_name="track.mp3",
+    )))
+    assert tg.recognizer.calls == [("input.mp3", b"audio-bytes")]
+
+
 async def test_video_is_searched_right_away(tg):
     await choose(tg)
     video = await tg.send_file("video", data=b"video-bytes")

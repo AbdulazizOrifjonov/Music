@@ -19,6 +19,8 @@ from pydantic import SecretStr
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
+from aiogram.client.session.aiohttp import AiohttpSession
+from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.types import BotCommand
@@ -232,6 +234,7 @@ async def _finish_run(
     recognizer: Recognizer,
     db: Database,
     handler: SimpleRequestHandler | None = None,
+    bot: Bot | None = None,
 ) -> None:
     if warm_up is not None and not warm_up.done():
         warm_up.cancel()
@@ -248,6 +251,8 @@ async def _finish_run(
         logger.warning("Shazam'ni kutayotgan %d ta so'rov bekor bo'ldi (bot to'xtatildi)", preparer.pending_later)
     await recognizer.close()
     await db.close()
+    if bot is not None:
+        await bot.session.close()
 
 
 async def _wait_stop_signal() -> None:
@@ -358,6 +363,21 @@ def _prepare_cookie_file(
     return target
 
 
+def make_bot(settings: Settings) -> Bot:
+    """Bot obyektini yaratadi (TELEGRAM_API_URL berilsa — Local Telegram Bot API serveri orqali)."""
+    session: AiohttpSession | None = None
+    if settings.telegram_api_url:
+        api = TelegramAPIServer.from_base(settings.telegram_api_url, is_local=settings.telegram_api_local)
+        session = AiohttpSession(api=api)
+    bot = Bot(
+        token=settings.bot_token.get_secret_value(),
+        session=session,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    bot.session.middleware(RetryAfter())  # Telegram "sekinroq" desa: kutib, qayta yuboradi
+    return bot
+
+
 async def run() -> None:
     settings = load_settings()
     secrets = [settings.bot_token.get_secret_value()]
@@ -389,11 +409,9 @@ async def run() -> None:
     if downloader.youtube_cookies is not None:
         logger.info("YouTube cookie ulangan: cheklov bo'lsa, cookie bilan yuklayman")
     YOUTUBE.cookies = downloader.youtube_cookies  # server IP to'xtatilsa, qidiruv ham cookie bilan urinadi
-    bot = Bot(
-        token=settings.bot_token.get_secret_value(),
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
-    bot.session.middleware(RetryAfter())  # Telegram "sekinroq" desa: kutib, qayta yuboradi
+    bot = make_bot(settings)
+    if settings.telegram_api_url:
+        logger.info("Local Bot API ulangan: %s (limit: %d MB)", settings.telegram_api_url, settings.max_file_mb)
     recognizer = Recognizer(settings.audd_api_key.get_secret_value() if settings.audd_api_key else None)
     queue = JobQueue(settings.max_parallel)
     YOUTUBE.store = db  # qidiruv natijalari bot qayta yoqilgandan keyin ham turadi
@@ -422,7 +440,7 @@ async def run() -> None:
             warm_up = _start_warm_up(bot, downloader, preparer)
             await _wait_stop_signal()
         finally:
-            await _finish_run(warm_up, runner, preparer, recognizer, db, handler)
+            await _finish_run(warm_up, runner, preparer, recognizer, db, handler, bot)
         return
 
     if os.name == "nt":  # serverda (Linux) tizim yuborgan to'xtatish signali darhol ishlaydi
@@ -442,7 +460,7 @@ async def run() -> None:
         warm_up = _start_warm_up(bot, downloader, preparer)
         await dp.start_polling(bot)
     finally:
-        await _finish_run(warm_up, health_runner, preparer, recognizer, db)
+        await _finish_run(warm_up, health_runner, preparer, recognizer, db, bot=bot)
 
 
 async def log_group_privacy(bot: Bot) -> None:

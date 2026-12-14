@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -29,8 +29,10 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = ""
     admin_id: int | None = None
-    # Telegram oddiy Bot API orqali bot 50 MB dan katta fayl yubora olmaydi.
-    max_file_mb: int = Field(50, ge=1, le=50)
+    # Telegram oddiy Bot API 50 MB bilan cheklangan; Local Bot API (TELEGRAM_API_URL) bilan 2000 MB gacha.
+    max_file_mb: int = Field(50, ge=1, le=2000)
+    telegram_api_url: str | None = None
+    telegram_api_local: bool = False
     max_parallel: int = Field(4, ge=1, le=10)
     # Qo'shiq ro'yxati chiqqanda (yoki video yuborilgach) shuncha qo'shiq fonda yuklab qo'yiladi:
     # raqam bosilganda darhol yuboriladi. 0 — o'chiq.
@@ -58,6 +60,24 @@ class Settings(BaseSettings):
             # Tokenning o'zi xato matniga qo'shilmaydi.
             raise ValueError("token ko'rinishi noto'g'ri")
         return SecretStr(token)
+
+    @field_validator("telegram_api_url")
+    @classmethod
+    def _check_api_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip().rstrip("/")
+        if not cleaned:
+            return None
+        if not cleaned.startswith(("http://", "https://")):
+            raise ValueError("http:// yoki https:// bilan boshlanishi kerak")
+        return cleaned
+
+    @model_validator(mode="after")
+    def _check_max_file_limit(self) -> Settings:
+        if self.max_file_mb > 50 and not self.telegram_api_url:
+            raise ValueError("50 MB dan katta MAX_FILE_MB uchun TELEGRAM_API_URL (Local Bot API) kerak")
+        return self
 
     @field_validator("instagram_cookies", "youtube_cookies")
     @classmethod

@@ -51,7 +51,7 @@ INFO_ATTEMPT_TIMEOUT = 60  # soniya: yt-dlp -J ning bitta urinishi (ba'zan 45–
 # Sifat tugmalari uchun olingan video ma'lumoti shuncha vaqt saqlanadi: yuklashda saytdan qayta
 # so'ralmaydi (YouTube'da ~10 soniya tejaladi). YouTube havolalari bir necha soat amal qiladi.
 INFO_TTL = 20 * 60  # soniya
-DOWNLOAD_TIMEOUT = 600
+DOWNLOAD_TIMEOUT = 900
 AUDIO_TIMEOUT = 30  # soniya: bitta qo'shiqni yuklash (osilib qolsa, tez zaxira klient/variantga o'tadi)
 # Bot ichidagi yt-dlp: bitta urinish shuncha kutadi. Tarmoq xatosi yoki vaqt tugasa — yangi ulanish bilan
 # yana 1 marta (kompyuter uyqudan turganda eski ulanishlar o'lik bo'ladi: 2026-12-10 da 95 s osilib qolgan).

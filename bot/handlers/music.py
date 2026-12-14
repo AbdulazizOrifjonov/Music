@@ -56,6 +56,7 @@ logger = logging.getLogger(__name__)
 router = Router(name="music")
 
 TG_FILE_LIMIT = 20_000_000  # oddiy Bot API botga 20 MB gacha faylni beradi
+LOCAL_TG_FILE_LIMIT = 2_000_000_000  # Local Bot API (2 GB gacha)
 MAX_QUERY_CHARS = 300
 SEARCH_STATUS_AFTER = 0.7  # soniya: qidiruv shundan uzoq cho'zilsa, "🔎 Qidiryapman..." ko'rsatiladi
 MENU_KEYS = ("btn_download", "btn_music", "btn_settings", "btn_help")
@@ -346,7 +347,9 @@ async def _run_media_job(
     ishlaydi: YouTube qidiruvi va Telegram'ga yuborish boshqa yuklashlarni kutdirmaydi.
     local — kompyuterda saqlangan ovoz (bot yuborgan video): Telegram'dan yuklanmaydi, 20 MB chegarasi yo'q.
     """
-    if local is None and media.size and media.size > TG_FILE_LIMIT:
+    is_local = bool(getattr(getattr(bot.session, "api", None), "is_local", False))
+    file_limit = LOCAL_TG_FILE_LIMIT if is_local else TG_FILE_LIMIT
+    if local is None and media.size and media.size > file_limit:
         text = t(lang, "err_file_too_big")
         if window is not None:
             await window.edit_text(text)
