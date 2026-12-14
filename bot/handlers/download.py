@@ -15,7 +15,7 @@ from aiogram.types import InlineKeyboardMarkup, Message, ReplyParameters
 
 from bot.config import Settings
 from bot.db import Database, UserRecord
-from bot.handlers.common import bot_name, delete_quietly, take_turn
+from bot.handlers.common import bot_name, delete_quietly, record_usage, take_turn
 from bot.keyboards import video_kb
 from bot.services.downloader import BEST_RES, DownloadError, Downloader
 from bot.services.limits import UserLimits
@@ -92,13 +92,13 @@ async def on_link(
         return
     async with turn:  # guruhda — javob guruhning o'ziga, linkka javob tarzida
         await deliver(bot, message.chat.id, None, link.url, BEST_RES, lang, db, settings, downloader, queue,
-                      preparer, reply_to=message.message_id)
+                      preparer, reply_to=message.message_id, track_user_id=user.id)
 
 
 async def deliver(
     bot: Bot, chat_id: int, status: Message | None, url: str, res: int, lang: str | None,
     db: Database, settings: Settings, downloader: Downloader, queue: JobQueue, preparer: Preparer,
-    reply_to: int | None = None, song_card: bool = True,
+    reply_to: int | None = None, song_card: bool = True, track_user_id: int | None = None,
 ) -> list[SentItem]:
     """Keshda bo'lsa — darhol yuboradi. Bo'lmasa: tez yo'l yoki navbat -> yuklash -> yuborish -> kesh.
 
@@ -111,19 +111,21 @@ async def deliver(
     Qaytaradi: yuborilgan narsalar (xato bo'lsa — bo'sh ro'yxat).
     """
     key = cache_key(url, res)
-    if (sent := await _send_cached(bot, chat_id, status, key, lang, db, preparer, song_card)) is not None:
+    if (sent := await _send_cached(bot, chat_id, status, key, url, lang, db, preparer, song_card,
+                                   track_user_id)) is not None:
         return sent
     if preparer.flights.busy(key):  # boshqa odam (yoki oldindan yuklash) ayni shu linkni yuklayapti: kutamiz
         status = await hourglass(bot, chat_id, status, lang, reply_to)
     async with preparer.flights.hold(key):
-        if (sent := await _send_cached(bot, chat_id, status, key, lang, db, preparer, song_card)) is not None:
+        if (sent := await _send_cached(bot, chat_id, status, key, url, lang, db, preparer, song_card,
+                                       track_user_id)) is not None:
             return sent
         total = len(RETRY_DELAYS) + 1
         for attempt in range(1, total + 1):
             started = time.monotonic()
             try:
                 return await _deliver_fresh(bot, chat_id, status, url, res, lang, db, settings, downloader, queue,
-                                            preparer, reply_to, song_card)
+                                            preparer, reply_to, song_card, track_user_id)
             except _Failed as exc:
                 kind, status, detail = exc.kind, exc.status, exc.detail
             if (kind not in RETRY_KINDS or attempt == total
@@ -139,8 +141,8 @@ async def deliver(
 
 
 async def _send_cached(
-    bot: Bot, chat_id: int, status: Message | None, key: str, lang: str | None, db: Database, preparer: Preparer,
-    song_card: bool = True,
+    bot: Bot, chat_id: int, status: Message | None, key: str, url: str, lang: str | None, db: Database,
+    preparer: Preparer, song_card: bool = True, track_user_id: int | None = None,
 ) -> list[SentItem] | None:
     """Keshdagi fayl (Telegram'da bor) darhol yuboriladi. Keshda yo'q yoki eskirgan bo'lsa — None."""
     cached = await db.get_cached(key)
@@ -154,6 +156,7 @@ async def _send_cached(
         logger.info("Keshdagi fayl yuborilmadi (%s), qayta yuklayman", exc)
         await db.delete_cached(key)
         return None
+    await record_usage(db, track_user_id or chat_id, "download", check_link(url).site)
     await delete_quietly(status)
     await after_sent(bot, chat_id, sent, title, None, lang, preparer, song_card)
     return sent
@@ -177,7 +180,7 @@ async def after_sent(
 async def _deliver_fresh(
     bot: Bot, chat_id: int, status: Message | None, url: str, res: int, lang: str | None,
     db: Database, settings: Settings, downloader: Downloader, queue: JobQueue, preparer: Preparer,
-    reply_to: int | None, song_card: bool = True,
+    reply_to: int | None, song_card: bool = True, track_user_id: int | None = None,
 ) -> list[SentItem]:
     # Tez yo'l (Instagram, Pinterest): fayl manzili Telegram'ga beriladi, Telegram faylni o'zi oladi.
     # ⏳ va post ma'lumotini olish bir vaqtda boshlanadi: ⏳ hech narsani sekinlashtirmaydi.
@@ -201,9 +204,10 @@ async def _deliver_fresh(
         raise
     if result is None:
         return await _download_and_send(bot, chat_id, status, url, res, lang, db, settings, downloader, queue,
-                                        preparer, reply_to, song_card)
+                                        preparer, reply_to, song_card, track_user_id)
     if sent:
         await db.set_cached(cache_key(url, res), result.title, [item.to_dict() for item in sent])
+    await record_usage(db, track_user_id or chat_id, "download", check_link(url).site)
     await delete_quietly(status)
     await after_sent(bot, chat_id, sent, result.title, result.song, lang, preparer, song_card, result.sound_url)
     return sent
@@ -212,7 +216,7 @@ async def _deliver_fresh(
 async def _download_and_send(
     bot: Bot, chat_id: int, status: Message | None, url: str, res: int, lang: str | None,
     db: Database, settings: Settings, downloader: Downloader, queue: JobQueue, preparer: Preparer,
-    reply_to: int | None = None, song_card: bool = True,
+    reply_to: int | None = None, song_card: bool = True, track_user_id: int | None = None,
 ) -> list[SentItem]:
     """Oddiy yo'l (YouTube, TikTok, Facebook...): navbat -> yuklash -> yuborish. Butun ish davomida ⏳.
 
@@ -241,12 +245,14 @@ async def _download_and_send(
             prepared = time.monotonic()
             if song is not None:
                 await send_song(bot, chat_id, song, await caption(bot, lang))
+                await record_usage(db, track_user_id or chat_id, "download", check_link(url).site)
                 logger.info("%s: video katta, ovozi yuborildi: tayyorlash %.1f s, yuborish %.1f s",
                             check_link(url).site, prepared - started, time.monotonic() - prepared)
                 await delete_quietly(status)
                 return []
             sent = await send_media(bot, chat_id, result.files, await caption(bot, lang), await video_markup(bot, lang),
                                     localize=_localizer(downloader, workdir))
+            await record_usage(db, track_user_id or chat_id, "download", check_link(url).site)
             _log_timing(url, started, prepared)
             await delete_quietly(status)  # video ko'rindi: ⏳ ovoz saqlanayotganda ham turib qolmasin
             status = None

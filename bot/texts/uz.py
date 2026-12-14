@@ -147,4 +147,40 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Botni boshlash",
     "cmd_help": "Yordam",
     "cmd_settings": "Tilni o'zgartirish",
+    # --- admin panel ---
+    "adm_title": "🛡 <b>Admin panel — Statistika</b>",
+    "adm_users": (
+        "👥 <b>Foydalanuvchilar</b>\n"
+        "• Jami: <b>{total}</b> (24 soatda yangi: +{new24})\n"
+        "• Faol: 24 soatda <b>{a24}</b> · 7 kunda <b>{a7}</b>\n"
+        "• Tillar: 🇺🇿 {uz} · 🇷🇺 {ru} · 🇬🇧 {en} · ❔ {other}"
+    ),
+    "adm_apps_head": "📱 <b>Ilovalar bo'yicha yuklashlar</b> (jami: <b>{total}</b>, 24s: {d24}):",
+    "adm_apps_empty": "• Hozircha yuklashlar yo'q",
+    "adm_music": (
+        "🎵 <b>Musiqa va qidiruv</b> (24 soatda: {m24})\n"
+        "• Ovoz/videodan topish: <b>{recognize}</b>\n"
+        "• Qo'shiq yuklash (1–10): <b>{audio}</b>\n"
+        "• Videodan audio: <b>{extract}</b>\n"
+        "• Matndan qidiruv: <b>{search}</b>\n"
+        "• Qo'shiq matni: <b>{lyrics}</b>"
+    ),
+    "adm_count": "👮 Adminlar: <b>{count}</b> ta",
+    "adm_btn_refresh": "🔄 Yangilash",
+    "adm_btn_admins": "👮 Adminlar",
+    "adm_btn_add": "➕ Admin qo'shish",
+    "adm_btn_del": "🗑 {uid}",
+    "adm_admins_title": "👮 <b>Adminlar ro'yxati</b>\n\n👑 Bosh admin: {owner}\n{items}",
+    "adm_admins_none": "• Qo'shimcha adminlar yo'q",
+    "adm_ask_id": (
+        "👤 Yangi adminning <b>Telegram ID</b> raqamini yuboring\n"
+        "(u botga <code>/id</code> yozib bilishi mumkin)\n"
+        "yoki uning xabarini shu yerga <b>forward</b> qiling."
+    ),
+    "adm_bad_id": "⚠️ Noto'g'ri ID. Raqamli ID yuboring (yoki xabari ochiq bo'lgan foydalanuvchidan forward qiling).",
+    "adm_added": "✅ Admin qo'shildi: {user}",
+    "adm_exists": "ℹ️ Bu foydalanuvchi allaqachon admin: {user}",
+    "adm_removed": "🗑 Adminlikdan olindi: {user}",
+    "adm_granted": "🎉 Siz bot admini etib tayinlandingiz. Ochish uchun: /admin",
+    "adm_only_owner": "⛔ Faqat bosh admin adminlarni o'zgartira oladi.",
 }

@@ -150,4 +150,40 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Start bot",
     "cmd_help": "Help",
     "cmd_settings": "Change language",
+    # --- admin panel ---
+    "adm_title": "🛡 <b>Admin Panel — Statistics</b>",
+    "adm_users": (
+        "👥 <b>Users</b>\n"
+        "• Total: <b>{total}</b> (new 24h: +{new24})\n"
+        "• Active: 24h <b>{a24}</b> · 7d <b>{a7}</b>\n"
+        "• Languages: 🇺🇿 {uz} · 🇷🇺 {ru} · 🇬🇧 {en} · ❔ {other}"
+    ),
+    "adm_apps_head": "📱 <b>Downloads by platform</b> (total: <b>{total}</b>, 24h: {d24}):",
+    "adm_apps_empty": "• No downloads yet",
+    "adm_music": (
+        "🎵 <b>Music &amp; search</b> (24h: {m24})\n"
+        "• Recognized from audio/video: <b>{recognize}</b>\n"
+        "• Song downloads (1–10): <b>{audio}</b>\n"
+        "• Audio extracted: <b>{extract}</b>\n"
+        "• Text searches: <b>{search}</b>\n"
+        "• Song lyrics: <b>{lyrics}</b>"
+    ),
+    "adm_count": "👮 Admins: <b>{count}</b>",
+    "adm_btn_refresh": "🔄 Refresh",
+    "adm_btn_admins": "👮 Admins",
+    "adm_btn_add": "➕ Add admin",
+    "adm_btn_del": "🗑 {uid}",
+    "adm_admins_title": "👮 <b>Admin list</b>\n\n👑 Owner: {owner}\n{items}",
+    "adm_admins_none": "• No extra admins",
+    "adm_ask_id": (
+        "👤 Send the new admin's <b>Telegram ID</b>\n"
+        "(they can get it with <code>/id</code>)\n"
+        "or <b>forward</b> their message here."
+    ),
+    "adm_bad_id": "⚠️ Invalid ID. Send a numeric user ID or forward a message from an open profile.",
+    "adm_added": "✅ Admin added: {user}",
+    "adm_exists": "ℹ️ Already an admin: {user}",
+    "adm_removed": "🗑 Removed from admins: {user}",
+    "adm_granted": "🎉 You have been appointed as a bot admin. Open: /admin",
+    "adm_only_owner": "⛔ Only the owner can manage admins.",
 }

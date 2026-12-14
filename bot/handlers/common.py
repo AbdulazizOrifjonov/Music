@@ -96,6 +96,14 @@ async def sent_recently(db: Database, chat_id: int, what: str, ref: str | None) 
     return row is not None and row[1] < RESEND_AFTER
 
 
+async def record_usage(db: Database, user_id: int, kind: str, site: str | None = None) -> None:
+    """Statistika yozadi; kutilmagan DB xatosi asosiy javobga xalaqit bermasin."""
+    try:
+        await db.log_event(user_id, kind, site)
+    except Exception as exc:  # noqa: BLE001
+        logger.debug("Statistika yozilmadi: %r", exc)
+
+
 @router.callback_query(NavCb.filter(F.action == "close"))
 async def on_close(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()  # masalan, "qo'shiq so'zlarini kutyapman" holati bekor bo'ladi

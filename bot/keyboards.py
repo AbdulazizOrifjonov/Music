@@ -19,6 +19,11 @@ class NavCb(CallbackData, prefix="nav"):
     action: str  # "lang" — tilni o'zgartirish, "close" — oynani yopish
 
 
+class AdminCb(CallbackData, prefix="adm"):
+    action: str  # "stats" | "admins" | "add" | "del"
+    user_id: int = 0
+
+
 class SongCb(CallbackData, prefix="song"):
     """"🎵 Qo'shiqni yuklab olish": yuklangan video ostida. Qo'shiq topiladi va kartochkasi (1–10) chiqadi."""
 
@@ -137,5 +142,32 @@ def settings_kb(lang: str | None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "btn_change_lang"), callback_data=NavCb(action="lang"))
     kb.button(text=t(lang, "btn_back"), callback_data=NavCb(action="close"))
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+def admin_panel_kb(lang: str | None, is_owner: bool) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "adm_btn_refresh"), callback_data=AdminCb(action="stats"))
+    if is_owner:
+        kb.button(text=t(lang, "adm_btn_admins"), callback_data=AdminCb(action="admins"))
+    kb.button(text=t(lang, "btn_close"), callback_data=NavCb(action="close"))
+    kb.adjust(2 if is_owner else 1, 1)
+    return kb.as_markup()
+
+
+def admin_list_kb(lang: str | None, admins: list[int]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "adm_btn_add"), callback_data=AdminCb(action="add"))
+    for uid in admins:
+        kb.button(text=t(lang, "adm_btn_del", uid=uid), callback_data=AdminCb(action="del", user_id=uid))
+    kb.button(text=t(lang, "btn_back"), callback_data=AdminCb(action="stats"))
+    kb.adjust(1)
+    return kb.as_markup()
+
+
+def admin_add_kb(lang: str | None) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "btn_back"), callback_data=AdminCb(action="admins"))
     kb.adjust(1)
     return kb.as_markup()

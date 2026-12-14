@@ -26,12 +26,14 @@ from bot.services.downloader import (
 
 MB = 1_000_000
 REAL_PIN_PHOTOS = dl._pin_photos  # fixture almashtirishidan oldingi haqiqiy funksiya
+REAL_IG_PHOTOS = dl._instagram_photos
 
 
 @pytest.fixture(autouse=True)
 def offline_pinterest_photos(monkeypatch):
-    """Testlar internetga chiqmasin: Pinterest rasmlar ro'yxati sukut bo'yicha bo'sh (kerak bo'lsa test o'zi beradi)."""
+    """Testlar internetga chiqmasin: Pinterest va Instagram rasm zaxirasi sukut bo'yicha bo'sh (kerak bo'lsa test o'zi beradi)."""
     monkeypatch.setattr(dl, "_pin_photos", lambda url: [])
+    monkeypatch.setattr(dl, "_instagram_photos", lambda url: [])
 
 
     async def reachable(host):
@@ -1668,3 +1670,102 @@ async def test_audio_falls_back_to_youtube_cookies_when_visionos_blocked(tmp_pat
     song = await d.audio("https://www.youtube.com/watch?v=AAAAAAAAAA1", tmp_path)
     assert song.path.name == "audio.m4a"
     assert d._use_yt_cookies("https://www.youtube.com/watch?v=AAAAAAAAAA1") == d.youtube_cookies
+
+
+# ---------------------------------------------------------------- Instagram rasmli postlar (akkauntsiz va karusel)
+
+
+def test_instagram_display_url_and_sidecar_recovered_in_ytdlp():
+    _, ie = _instagram_ie()
+    single = {"pk": "1", "display_url": f"{CDN}/single.jpg", "display_resources": [
+        {"src": f"{CDN}/small.jpg", "config_width": 640, "config_height": 640},
+        {"src": f"{CDN}/big.jpg", "config_width": 1080, "config_height": 1350},
+    ]}
+    info = ie._extract_product(single, video_id="DgtW76lCIQF", get_comments=False)
+    item = dl._direct_item(info, dl.DIRECT_SITES["instagram"])
+    assert item is not None and item.kind == "photo" and item.url == f"{CDN}/big.jpg"
+
+    sidecar = {"pk": "2", "edge_sidecar_to_children": {"edges": [
+        {"node": {"is_video": False, "display_url": f"{CDN}/s1.jpg"}},
+        {"node": {"is_video": True, "video_url": f"{CDN}/s2.mp4"}},
+    ]}}
+    info_c = ie._extract_product(sidecar, video_id="DgtW76lCIQF", get_comments=False)
+    assert info_c["_type"] == "playlist" and len(info_c["entries"]) == 2
+    items = [dl._direct_item(e, dl.DIRECT_SITES["instagram"]) for e in info_c["entries"]]
+    assert [(i.kind, i.url) for i in items] == [("photo", f"{CDN}/s1.jpg"), ("video", f"{CDN}/s2.mp4")]
+
+
+def test_parse_instagram_embed_json_carousel_and_dom_unescape():
+    gql = {"context": {}, "gql_data": {"shortcode_media": {
+        "__typename": "GraphSidecar",
+        "edge_sidecar_to_children": {"edges": [
+            {"node": {"is_video": False, "display_resources": [
+                {"src": f"{CDN}/p1-low.jpg", "config_width": 640, "config_height": 640},
+                {"src": f"{CDN}/p1-hi.jpg", "config_width": 1080, "config_height": 1080},
+            ]}},
+            {"node": {"is_video": True, "video_url": f"{CDN}/v2.mp4"}},
+            {"node": {"is_video": False, "display_url": "https://evil.example/x.jpg"}},
+        ]},
+    }}}
+    embed_json = f'<html><script>"contextJSON":{json.dumps(json.dumps(gql))}</script></html>'
+    assert dl._parse_instagram_embed(embed_json) == [("photo", f"{CDN}/p1-hi.jpg"), ("video", f"{CDN}/v2.mp4")]
+
+    embed_dom = (
+        '<html><img class="EmbeddedAvatar" src="https://scontent.cdninstagram.com/t51.2885-19/av.jpg">'
+        '<img class="EmbeddedMediaImage" src="https://instagram.ftas6-1.fna.fbcdn.net/v/p.jpg?oh=1&amp;oe=2">'
+        '<img class="EmbeddedMediaImage" src="https://evil.example/bad.jpg"></html>'
+    )
+    assert dl._parse_instagram_embed(embed_dom) == [
+        ("photo", "https://instagram.ftas6-1.fna.fbcdn.net/v/p.jpg?oh=1&oe=2"),
+    ]
+    assert dl._parse_instagram_embed('<html><a href="/accounts/login/">Log in</a></html>') == []
+
+
+async def test_direct_and_gallery_fall_back_to_instagram_embed(tmp_path, monkeypatch, no_probe):
+    d = Downloader(tmp_path, 50 * MB)
+
+    async def no_video(url):
+        raise DownloadError("no_video")
+
+    monkeypatch.setattr(d, "_extract", no_video)
+    monkeypatch.setattr(dl, "_instagram_photos", lambda url: [
+        ("photo", f"{CDN}/slide1.jpg"),
+        ("photo", "https://instagram.ftas6-2.fna.fbcdn.net/slide2.jpg"),
+    ])
+    res = await d.direct("https://www.instagram.com/p/DgtW76lCIQF/?img_index=2&fqnt=MWw0")
+    assert [(f.kind, f.url) for f in res.files] == [("photo", f"{CDN}/slide1.jpg"), ("photo", f"{CDN}/slide2.jpg")]
+    assert res.files[1].local_url == "https://instagram.ftas6-2.fna.fbcdn.net/slide2.jpg"
+
+    # Oddiy yuklash yo'lida gallery-dl bo'sh qaytarsa ham embed zaxirasidan fayl yuklanadi.
+    fake, _ = fake_gallery_tool([])
+    monkeypatch.setattr(dl, "run_tool", fake)
+    saved = []
+
+    def fake_save(url, target, limit):
+        saved.append(url)
+        target.write_bytes(b"img")
+
+    monkeypatch.setattr(dl, "_save_url", fake_save)
+    async with d.job_dir() as work:
+        files = await d.gallery("https://www.instagram.com/p/DgtW76lCIQF/?img_index=2", work)
+    assert [f.kind for f in files] == ["photo", "photo"]
+    assert saved == [f"{CDN}/slide1.jpg", "https://instagram.ftas6-2.fna.fbcdn.net/slide2.jpg"]
+
+
+def test_instagram_photos_handles_img_index_query(monkeypatch):
+    pages = {
+        "https://www.instagram.com/p/DgtW76lCIQF/embed/captioned/":
+            f'<html><img class="EmbeddedMediaImage" src="{CDN}/slide1.jpg"></html>',
+        "https://www.instagram.com/p/DgtW76lCIQF/embed/captioned/?img_index=2":
+            f'<html><img class="EmbeddedMediaImage" src="{CDN}/slide2.jpg"></html>',
+    }
+    seen = []
+
+    def fake_fetch(url):
+        seen.append(url)
+        return pages.get(url, "")
+
+    monkeypatch.setattr(dl, "_fetch_embed_html", fake_fetch)
+    url = "https://www.instagram.com/p/DgtW76lCIQF/?img_index=2&fqnt=MWw0cXN0OXBrZjhpdA=="
+    assert REAL_IG_PHOTOS(url) == [("photo", f"{CDN}/slide2.jpg")]
+    assert len(seen) == 2

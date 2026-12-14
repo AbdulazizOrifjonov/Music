@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hashlib
+import html
 import importlib
 import json
 import logging
@@ -25,7 +26,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import parse_qs, urljoin, urlsplit
 
 import yt_dlp
 
@@ -378,7 +379,7 @@ def _skip_instagram_precheck(ydl: Any) -> None:
 
     yt-dlp avval alohida so'rov yuboradi (~0.5–0.8 s), keyin ma'lumotning o'zini so'raydi. Ma'lumot
     so'rovining o'zi faqat ochiq postlarni beradi: yopiq post baribir kelmaydi (sinab ko'rilgan).
-    yt-dlp o'zgarib, bu so'rov boshqa nom bilan chiqsa — hech narsa buzilmaydi, oddiy tartib ishlaydi.
+    csrftoken cookie hali olinmagan bo'lsa, birinchi marta ruxsat beriladi (GraphQL ishlashi uchun).
     """
     try:
         extractor = ydl.get_info_extractor("Instagram")
@@ -386,10 +387,13 @@ def _skip_instagram_precheck(ydl: Any) -> None:
         logger.debug("Instagram ekstraktori topilmadi", exc_info=True)
         return
     original = extractor._download_json
+    get_cookies = getattr(extractor, "_get_cookies", None)
 
     def download_json(url_or_request: Any, *args: Any, **kwargs: Any) -> Any:
         if "/web/get_ruling_for_content/" in str(getattr(url_or_request, "url", url_or_request)):
-            return {"status": "ok"}
+            if not callable(get_cookies) or get_cookies("https://www.instagram.com").get("csrftoken"):
+                return {"status": "ok"}
+            return original(url_or_request, *args, **kwargs) or {"status": "ok"}
         return original(url_or_request, *args, **kwargs)
 
     extractor._download_json = download_json
@@ -401,6 +405,82 @@ def _dig(data: Any, *path: str) -> Any:
             return None
         data = data.get(key)
     return data
+
+
+def _ig_thumbs(node: Any) -> list[dict[str, Any]]:
+    """Instagram media obyektidan rasm variantlari (URL faqat Instagram CDN)."""
+    if not isinstance(node, dict):
+        return []
+    hosts = DIRECT_SITES["instagram"].hosts
+    found: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    def push(url: Any, w: Any = None, h: Any = None) -> None:
+        if isinstance(url, str) and url not in seen and _cdn_url(url, hosts):
+            seen.add(url)
+            item: dict[str, Any] = {"url": url}
+            if isinstance(w, int) and w > 0 and isinstance(h, int) and h > 0:
+                item["width"], item["height"] = w, h
+            found.append(item)
+
+    for c in _dig(node, "image_versions2", "candidates") or []:
+        if isinstance(c, dict):
+            push(c.get("url"), c.get("width"), c.get("height"))
+    for c in node.get("display_resources") or []:
+        if isinstance(c, dict):
+            push(c.get("src"), c.get("config_width"), c.get("config_height"))
+    for key in ("display_url", "thumbnail_src", "thumbnail_url"):
+        push(node.get(key))
+    return found
+
+
+def _ig_video_url(node: Any) -> str | None:
+    """Instagram media obyektidan eng tiniq tayyor video manzili."""
+    if not isinstance(node, dict):
+        return None
+    hosts = DIRECT_SITES["instagram"].hosts
+    direct = node.get("video_url")
+    if isinstance(direct, str) and _cdn_url(direct, hosts):
+        return direct
+    versions = [v for v in node.get("video_versions") or []
+                if isinstance(v, dict) and _cdn_url(v.get("url"), hosts)]
+    if not versions:
+        return None
+    best = max(versions, key=lambda v: (v.get("width") or 0) * (v.get("height") or 0))
+    return best["url"]
+
+
+def _add_instagram_photos(info: Any, product_info: Any) -> None:
+    """yt-dlp image_versions2 dan tashqari display_url / display_resources / sidecar rasmlarini ham saqlab qoladi."""
+    if isinstance(product_info, list):
+        product_info = product_info[0] if product_info else None
+    if not isinstance(info, dict) or not isinstance(product_info, dict):
+        return
+    if info.get("_type") == "playlist":
+        for raw, entry in zip(product_info.get("carousel_media") or [], info.get("entries") or []):
+            if isinstance(entry, dict) and not entry.get("formats") and not entry.get("thumbnails"):
+                if thumbs := _ig_thumbs(raw):
+                    entry["thumbnails"] = thumbs
+        return
+    edges = _dig(product_info, "edge_sidecar_to_children", "edges")
+    if isinstance(edges, list) and edges:
+        entries: list[dict[str, Any]] = []
+        for edge in edges:
+            node = edge.get("node") if isinstance(edge, dict) else None
+            if not isinstance(node, dict):
+                continue
+            vurl = _ig_video_url(node) if (node.get("is_video") or node.get("video_url") or node.get("video_versions")) else None
+            thumbs = _ig_thumbs(node)
+            if vurl:
+                entries.append({"formats": [{"url": vurl, "ext": "mp4", "protocol": "https"}], "thumbnails": thumbs})
+            elif thumbs:
+                entries.append({"formats": [], "thumbnails": thumbs})
+        if entries:
+            info["_type"], info["entries"] = "playlist", entries
+            return
+    if not info.get("formats") and not info.get("thumbnails"):
+        if thumbs := _ig_thumbs(product_info):
+            info["thumbnails"] = thumbs
 
 
 def instagram_song(product: Any) -> tuple[str, str] | None:
@@ -465,6 +545,10 @@ def _read_instagram_music(ydl: Any) -> None:
 
     def extract_product(product_info: Any, *args: Any, **kwargs: Any) -> Any:
         info = original(product_info, *args, **kwargs)
+        try:
+            _add_instagram_photos(info, product_info)
+        except Exception:  # noqa: BLE001 — rasm to'ldirish buzilsa ham asosiy javob qoladi
+            logger.debug("Instagram rasm ma'lumoti to'ldirilmadi", exc_info=True)
         try:
             song = instagram_song(product_info)
             if song is None:
@@ -630,6 +714,210 @@ def _download_audio_cookies(
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         return _extract_audio_ydl(ydl, url, workdir)
+
+
+_IG_POST = re.compile(r"^https?://(?:www\.)?instagram\.com(?:/(?!share/)[^/?#]+)?/(?:p|tv|reels?)/([A-Za-z0-9_-]+)", re.IGNORECASE)
+_IG_CONTEXT_RE = re.compile(r'"contextJSON"\s*:\s*"((?:\\.|[^"\\])*)"')
+_IG_SCRIPT_JSON_RE = re.compile(r'<script[^>]*type=["\']application/json["\'][^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
+_IG_IMG_TAG_RE = re.compile(r"<img\b[^>]+>", re.DOTALL | re.IGNORECASE)
+_IG_VIDEO_SRC_RE = re.compile(r'<video\b[^>]*\bsrc=(["\'])(.*?)\1', re.DOTALL | re.IGNORECASE)
+_IG_SRC_ATTR_RE = re.compile(r'\bsrc=(["\'])(.*?)\1', re.DOTALL | re.IGNORECASE)
+_IG_SRCSET_ATTR_RE = re.compile(r'\bsrcset=(["\'])(.*?)\1', re.DOTALL | re.IGNORECASE)
+_IG_OG_IMAGE_RE = re.compile(
+    r'<meta\b(?=[^>]*\bproperty=(["\'])og:image\1)[^>]*\bcontent=(["\'])(.*?)\2',
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def _walk_ig_media(obj: Any) -> list[dict[str, Any]]:
+    """JSON ichidan Instagram media tugunlarini (karusel yoki yakka post) topadi."""
+    found: list[dict[str, Any]] = []
+    stack: list[tuple[Any, int]] = [(obj, 0)]
+    while stack:
+        cur, depth = stack.pop()
+        if depth > 14:
+            continue
+        if isinstance(cur, dict):
+            if "shortcode_media" in cur and isinstance(cur["shortcode_media"], dict):
+                found.append(cur["shortcode_media"])
+                continue
+            if "xig_polaris_media" in cur and isinstance(cur["xig_polaris_media"], dict):
+                gated = cur["xig_polaris_media"].get("if_not_gated_logged_out")
+                if isinstance(gated, dict):
+                    found.append(gated)
+                    continue
+            if any(k in cur for k in ("carousel_media", "edge_sidecar_to_children", "image_versions2", "display_resources", "display_url")):
+                found.append(cur)
+                continue
+            for v in cur.values():
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+        elif isinstance(cur, list):
+            for v in cur:
+                if isinstance(v, (dict, list)):
+                    stack.append((v, depth + 1))
+    return found
+
+
+def _extract_embed_node_items(node: dict[str, Any]) -> list[tuple[str, str]]:
+    """Instagram media tugunidan [("photo"|"video", url), ...] ro'yxatini chiqaradi."""
+    children: list[dict[str, Any]] = []
+    if isinstance(cm := node.get("carousel_media"), list):
+        children = [c for c in cm if isinstance(c, dict)]
+    elif isinstance(edges := _dig(node, "edge_sidecar_to_children", "edges"), list):
+        children = [e["node"] for e in edges if isinstance(e, dict) and isinstance(e.get("node"), dict)]
+    else:
+        children = [node]
+
+    items: list[tuple[str, str]] = []
+    for child in children:
+        if child.get("is_video") or child.get("video_url") or child.get("video_versions"):
+            if vurl := _ig_video_url(child):
+                items.append(("video", vurl))
+            continue
+        thumbs = _ig_thumbs(child)
+        if thumbs:
+            sized = [th for th in thumbs if th.get("width") and th.get("height")]
+            best = max(sized, key=lambda th: th["width"] * th["height"]) if sized else thumbs[0]
+            items.append(("photo", best["url"]))
+    return items
+
+
+def _dedupe_media_items(items: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    seen: set[tuple[str, str]] = set()
+    out: list[tuple[str, str]] = []
+    for kind, url in items:
+        key = (kind, url.split("?", 1)[0])
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((kind, url))
+        if len(out) >= MAX_ITEMS:
+            break
+    return out
+
+
+def _best_srcset_url(tag: str, hosts: tuple[str, ...]) -> str | None:
+    if m := _IG_SRCSET_ATTR_RE.search(tag):
+        best_url, best_w = None, -1
+        for part in html.unescape(m.group(2)).split(","):
+            pieces = part.strip().split()
+            if not pieces or not _cdn_url(pieces[0], hosts):
+                continue
+            w = int(pieces[1][:-1]) if len(pieces) > 1 and pieces[1].endswith("w") and pieces[1][:-1].isdigit() else 0
+            if w >= best_w:
+                best_url, best_w = pieces[0], w
+        if best_url:
+            return best_url
+    if m := _IG_SRC_ATTR_RE.search(tag):
+        candidate = html.unescape(m.group(2)).strip()
+        if _cdn_url(candidate, hosts):
+            return candidate
+    return None
+
+
+def _parse_instagram_embed(page: str) -> list[tuple[str, str]]:
+    """Instagram /embed/captioned/ HTML sahifasidan ochiq rasm/video manzillarini ajratib oladi."""
+    if not page or "/accounts/login/" in page[:4000]:
+        return []
+    hosts = DIRECT_SITES["instagram"].hosts
+
+    # 1. Ichki JSON (contextJSON / gql_data / data-sjs): karuselning hamma rasmlarini ham beradi.
+    payloads: list[Any] = []
+    for m in _IG_CONTEXT_RE.finditer(page):
+        with contextlib.suppress(ValueError, TypeError):
+            unquoted = json.loads(f'"{m.group(1)}"')
+            payloads.append(json.loads(unquoted))
+    for m in _IG_SCRIPT_JSON_RE.finditer(page):
+        raw = m.group(1).strip()
+        if any(k in raw for k in ("shortcode_media", "xig_polaris_media", "carousel_media", "display_url", "image_versions2")):
+            with contextlib.suppress(ValueError, TypeError):
+                payloads.append(json.loads(raw))
+    for payload in payloads:
+        for node in _walk_ig_media(payload):
+            if items := _dedupe_media_items(_extract_embed_node_items(node)):
+                return items
+
+    # 2. DOM zaxirasi: EmbeddedMediaImage / <video src> / og:image.
+    dom_items: list[tuple[str, str]] = []
+    for m in _IG_VIDEO_SRC_RE.finditer(page):
+        vurl = html.unescape(m.group(2)).strip()
+        if _cdn_url(vurl, hosts):
+            dom_items.append(("video", vurl))
+    for m in _IG_IMG_TAG_RE.finditer(page):
+        tag = m.group(0)
+        if "EmbeddedMediaImage" in tag:
+            if u := _best_srcset_url(tag, hosts):
+                dom_items.append(("photo", u))
+    if not dom_items:
+        for m in _IG_IMG_TAG_RE.finditer(page):
+            tag = m.group(0)
+            if "EmbeddedAvatar" in tag:
+                continue
+            if (u := _best_srcset_url(tag, hosts)) and "t51.2885-19" not in u and "/s150x150/" not in u:
+                dom_items.append(("photo", u))
+    if not dom_items:
+        for m in _IG_OG_IMAGE_RE.finditer(page):
+            u = html.unescape(m.group(3)).strip()
+            if _cdn_url(u, hosts) and "t51.2885-19" not in u:
+                dom_items.append(("photo", u))
+    return _dedupe_media_items(dom_items)
+
+
+def _fetch_embed_html(url: str) -> str:
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+        "Referer": "https://www.instagram.com/",
+    }
+    try:
+        from curl_cffi import requests as cf_requests  # Chrome TLS barmoq izi: Instagram embed tekshiruvidan o'tadi
+        resp = cf_requests.get(url, impersonate="chrome", headers=headers, timeout=10, allow_redirects=True)
+        if resp.status_code != 200 or "/accounts/login/" in str(resp.url):
+            return ""
+        return resp.text or ""
+    except ImportError:
+        pass
+    except Exception as exc:  # noqa: BLE001 — tarmoq/SSL/impersonate xatosi asosiy oqimni to'xtatmasin
+        logger.debug("Instagram embed olinmadi (%s): %r", url, exc)
+        return ""
+    try:
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            if resp.status != 200 or "/accounts/login/" in resp.geturl():
+                return ""
+            return resp.read(2_000_000).decode("utf-8", errors="ignore")
+    except OSError as exc:
+        logger.debug("Instagram embed urllib xatosi (%s): %r", url, exc)
+        return ""
+
+
+def _instagram_photos(url: str) -> list[tuple[str, str]]:
+    """Instagram ochiq posti (/embed/captioned/) dan rasmlar/video manzillari (akkauntsiz zaxira)."""
+    match = _IG_POST.match(url.strip())
+    if not match:
+        return []
+    shortcode = match.group(1)
+    base = f"https://www.instagram.com/p/{shortcode}/embed/captioned/"
+    items = _parse_instagram_embed(_fetch_embed_html(base))
+    raw_idx = parse_qs(urlsplit(url).query).get("img_index", [""])[0]
+    if len(items) <= 1 and raw_idx.isdigit() and int(raw_idx) > 1:
+        indexed = _parse_instagram_embed(_fetch_embed_html(f"{base}?img_index={int(raw_idx)}"))
+        if indexed and (not items or indexed[0][1].split("?", 1)[0] != items[0][1].split("?", 1)[0]):
+            return indexed
+    return items
+
+
+def _has_unsafe_url(entries: list[dict[str, Any]], hosts: tuple[str, ...]) -> bool:
+    for entry in entries:
+        for fmt in entry.get("formats") or []:
+            if isinstance(u := fmt.get("url"), str) and not _cdn_url(u, hosts):
+                return True
+        for th in entry.get("thumbnails") or []:
+            if isinstance(u := th.get("url"), str) and not _cdn_url(u, hosts):
+                return True
+    return False
 
 
 PIN_PHOTO_EXT = {"jpg", "jpeg", "png", "webp"}
@@ -1127,18 +1415,30 @@ class Downloader:
             data = await extract
         except DownloadError as exc:
             if exc.kind in ACCOUNT_KINDS and self.cookies_for(url):
-                data = await self._extract_with_account(url, exc)  # Instagram akkauntsiz bermadi
-            elif exc.kind in ("no_video", "not_found"):  # oddiy yuklash rasmlarni gallery-dl bilan sinaydi
-                if exc.kind == "no_video":
-                    if len(self._no_video) > 1000:
-                        self._no_video.clear()
-                    self._no_video.add(url)
-                return None
+                try:
+                    data = await self._extract_with_account(url, exc)  # Instagram akkauntsiz bermadi
+                except DownloadError:
+                    if result := await self._instagram_embed_direct(url, site):
+                        return result
+                    raise
             else:
+                if exc.kind in ("no_video", "not_found", "hidden", "private", "blocked"):
+                    if result := await self._instagram_embed_direct(url, site):
+                        return result
+                if exc.kind in ("no_video", "not_found"):  # oddiy yuklash rasmlarni gallery-dl bilan sinaydi
+                    if exc.kind == "no_video":
+                        if len(self._no_video) > 1000:
+                            self._no_video.clear()
+                        self._no_video.add(url)
+                    return None
                 raise
-        entries = data.get("entries") if data.get("_type") == "playlist" else [data]
-        files = [_direct_item(e, site) for e in (entries or [])[:MAX_ITEMS] if e]
+        raw_entries = (data.get("entries") or []) if data.get("_type") == "playlist" else [data]
+        entries = [e for e in raw_entries[:MAX_ITEMS] if e]
+        files = [_direct_item(e, site) for e in entries]
         if not files or None in files:
+            if not _has_unsafe_url(entries, site.hosts):
+                if result := await self._instagram_embed_direct(url, site):
+                    return result
             logger.info("Tayyor fayl manzili topilmadi, oddiy yuklashga o'taman")
             return None
         if site.check_size:
@@ -1153,6 +1453,16 @@ class Downloader:
     async def save_sound(self, url: str, path: Path) -> None:
         """Qo'shiqni topish uchun ovoz (yoki kichik video) saytning o'zidan. Xato bo'lsa — DownloadError."""
         await asyncio.to_thread(_save_url, url, path, SOUND_MAX_BYTES)
+
+    @staticmethod
+    async def _instagram_embed_direct(url: str, site: DirectSite) -> FetchResult | None:
+        if site is not DIRECT_SITES["instagram"]:
+            return None
+        embed = await asyncio.to_thread(_instagram_photos, url)
+        if not embed:
+            return None
+        logger.info("Instagram: embed sahifadan %d ta fayl olindi", len(embed))
+        return FetchResult(files=[_remote(u, site, k) for k, u in embed], title="")
 
     @staticmethod
     async def _photo_pin(photos: asyncio.Future[list[str]]) -> FetchResult | None:
@@ -1504,6 +1814,12 @@ class Downloader:
             if kind is None:
                 continue
             found.append(MediaFile(path=path, kind=kind))
+        if not found and check_link(url).site == "instagram":
+            if embed := await asyncio.to_thread(_instagram_photos, url):
+                saved = await self._save_embed_files(embed, workdir)
+                if saved:
+                    logger.info("Instagram: rasmlar embed sahifadan yuklandi (%d ta)", len(saved))
+                    found = saved
         videos = [i for i, item in enumerate(found) if item.kind == "video"]
         for i, meta in zip(videos, await asyncio.gather(*(probe_video(found[i].path) for i in videos))):
             found[i].duration, found[i].width, found[i].height = meta
@@ -1511,6 +1827,23 @@ class Downloader:
         if not files and err.strip():
             logger.warning("gallery-dl hech narsa yuklamadi: %s", err.strip()[-600:])
         return files
+
+    async def _save_embed_files(self, items: list[tuple[str, str]], workdir: Path) -> list[MediaFile]:
+        """Instagram embed sahifasidan olingan fayllarni workdir ga parallel yuklaydi."""
+        sem = asyncio.Semaphore(4)
+
+        async def one(n: int, kind: str, media_url: str) -> MediaFile | None:
+            path = workdir / f"ig-{n:02}.{'mp4' if kind == 'video' else 'jpg'}"
+            async with sem:
+                try:
+                    await asyncio.to_thread(_save_url, media_url, path, self.max_bytes)
+                except DownloadError as exc:
+                    logger.info("Instagram embed fayli yuklanmadi (%s): %s", exc.kind, exc.detail[-120:])
+                    return None
+                return MediaFile(path=path, kind=kind)
+
+        got = await asyncio.gather(*(one(n, kind, u) for n, (kind, u) in enumerate(items, start=1)))
+        return [item for item in got if item is not None]
 
     @staticmethod
     def _empty(workdir: Path) -> None:

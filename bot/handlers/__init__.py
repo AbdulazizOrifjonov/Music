@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from aiogram import Router
 
-from bot.handlers import common, download, fallback, groups, music, settings, start, storage
+from bot.handlers import admin, common, download, fallback, groups, music, settings, start, storage
 
 
 def get_routers() -> list[Router]:
@@ -13,6 +13,7 @@ def get_routers() -> list[Router]:
         start.router,
         common.router,
         settings.router,
+        admin.router,
         download.router,
         music.router,
         fallback.router,

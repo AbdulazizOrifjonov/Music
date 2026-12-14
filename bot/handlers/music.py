@@ -34,7 +34,7 @@ from bot.config import Settings
 from bot.db import Database, UserRecord
 from bot.handlers.cards import Card, card_view
 from bot.handlers.cards import clock as _clock
-from bot.handlers.common import bot_name, delete_quietly, remember_sent, sent_recently, take_turn
+from bot.handlers.common import bot_name, delete_quietly, record_usage, remember_sent, sent_recently, take_turn
 from bot.handlers.download import BEST_RES, deliver, error_text, hourglass
 from bot.keyboards import (
     MediaCb, PageCb, SongCb, TrackCb, cancel_kb, google_kb, lang_kb, results_kb, tracks_kb,
@@ -147,7 +147,7 @@ def _menu_or_command(message: Message) -> bool:
 
 @router.message(F.text, ~F.func(_menu_or_command))
 async def on_lyrics_text(
-    message: Message, user: UserRecord, lang: str | None, state: FSMContext, bot: Bot,
+    message: Message, user: UserRecord, lang: str | None, state: FSMContext, bot: Bot, db: Database,
     lyrics_finder: LyricsFinder, limits: UserLimits, youtube: YoutubeSearch, preparer: Preparer,
 ) -> None:
     """Linksiz har qanday matn — qo'shiq qidiruvi (linklar yuklash bo'limida ushlanadi).
@@ -161,12 +161,12 @@ async def on_lyrics_text(
     if not limits.allow_search(user.id):
         await message.answer(t(lang, "too_many_searches"))
         return
-    await search_text(bot, message, message.text or "", None, user, lang, lyrics_finder, youtube, preparer)
+    await search_text(bot, message, message.text or "", None, user, lang, lyrics_finder, youtube, preparer, db=db)
 
 
 @router.message(F.func(lambda m: _is_audio(m) or _is_video(m)))
 async def on_audio(
-    message: Message, user: UserRecord, lang: str | None, bot: Bot, preparer: Preparer,
+    message: Message, user: UserRecord, lang: str | None, bot: Bot, db: Database, preparer: Preparer,
     downloader: Downloader, queue: JobQueue, limits: UserLimits, recognizer: Recognizer, youtube: YoutubeSearch,
 ) -> None:
     media = media_of(message)
@@ -176,7 +176,10 @@ async def on_audio(
     if turn is None:
         return
     async with turn:
-        await recognize_song(bot, message, media, None, lang, preparer, downloader, queue, recognizer, youtube)
+        await recognize_song(
+            bot, message, media, None, lang, preparer, downloader, queue, recognizer, youtube,
+            db=db, user_id=user.id,
+        )
 
 
 # ---------------------------------------------------------------- tugmalar
@@ -239,6 +242,7 @@ async def download_song(
         if shown is None or known is None or known.song is None or not known.videos:
             return  # topilmadi, nomi bo'yicha natijalar yoki Shazam band — o'sha xabar o'zi aytdi
         await remember_sent(db, chat_id, "card", uid or media.file_id, shown.message_id)
+        await record_usage(db, source.from_user.id if source.from_user else chat_id, "recognize")
         return
     _remember_song(known.videos, known.song)
     await preparer.prefetch(video_ids(known.videos), with_video=True)
@@ -251,6 +255,7 @@ async def download_song(
         shown = await bot.send_message(chat_id, card.text, reply_markup=card.markup, reply_parameters=_reply_to(source),
                                        link_preview_options=LinkPreviewOptions(is_disabled=True))
     await remember_sent(db, chat_id, "card", uid or media.file_id, shown.message_id)
+    await record_usage(db, source.from_user.id if source.from_user else chat_id, "recognize")
 
 
 @router.callback_query(MediaCb.filter(F.action == "audio"))
@@ -284,13 +289,15 @@ async def on_extract_audio(
             sent = await extract_audio_job(bot, source, media, window, lang, downloader, queue,
                                            local=preparer.sound_for(media.unique_id), title=title)
             await remember_sent(db, chat_id, "audio", uid, sent)
+            if sent is not None:
+                await record_usage(db, user.id, "extract_audio")
     finally:
         limits.finish_once(once)
 
 
 @router.callback_query(MediaCb.filter(F.action == "lyrics"))
 async def on_search_lyrics_button(
-    callback: CallbackQuery, user: UserRecord, lang: str | None, bot: Bot,
+    callback: CallbackQuery, user: UserRecord, lang: str | None, bot: Bot, db: Database,
     lyrics_finder: LyricsFinder, limits: UserLimits, youtube: YoutubeSearch, preparer: Preparer,
 ) -> None:
     source, window = _source(callback)
@@ -301,7 +308,7 @@ async def on_search_lyrics_button(
         await callback.answer(t(lang, "too_many_searches"), show_alert=True)
         return
     await callback.answer()
-    await search_text(bot, source, source.text, window, user, lang, lyrics_finder, youtube, preparer)
+    await search_text(bot, source, source.text, window, user, lang, lyrics_finder, youtube, preparer, db=db)
 
 
 @router.callback_query(MediaCb.filter(F.action == "help"))
@@ -392,6 +399,7 @@ async def _put(status: Message, done: str | Card) -> None:
 async def recognize_song(
     bot: Bot, source: Message, media: Media, window: Message | None, lang: str | None, preparer: Preparer,
     downloader: Downloader, queue: JobQueue, recognizer: Recognizer, youtube: YoutubeSearch,
+    db: Database | None = None, user_id: int | None = None,
 ) -> Message | None:
     """Fayldagi qo'shiq. Shu fayl oldin eshitilgan yoki fonda tayyorlangan bo'lsa — darhol, Shazam'siz.
 
@@ -400,6 +408,10 @@ async def recognize_song(
     Shazam topmasa — faylning o'z nomi (yoki yuklangan videoning sarlavhasi) bo'yicha YouTube natijalari.
     Shazam band (429) bo'lsa — "keyinroq o'zim urinaman", javob 1–7 daqiqada shu xabarga keladi.
     """
+    async def _log_recognized() -> None:
+        if db is not None and user_id is not None:
+            await record_usage(db, user_id, "recognize")
+
     started = time.monotonic()
     known = await preparer.known(media.unique_id)
     if known is not None:
@@ -414,6 +426,7 @@ async def recognize_song(
             card = card_view(lang, known.song, known.videos, await bot_name(bot))
             shown = await _show(source, window, card.text, card.markup)
             await preparer.prefetch(video_ids(known.videos), with_video=True)
+        await _log_recognized()
         logger.info("Qo'shiq tayyor turgan edi (Shazam'siz): %.1f s", time.monotonic() - started)
         return shown
 
@@ -425,10 +438,15 @@ async def recognize_song(
             song = await recognizer.recognize_file(path, workdir)
         except RecognizerUnavailable:
             async def found(song: SongMatch | None) -> None:
-                await _put(status, await _song_result(bot, song, media, lang, preparer, youtube, status))
+                done = await _song_result(bot, song, media, lang, preparer, youtube, status)
+                await _log_recognized()
+                await _put(status, done)
 
             async def gave_up() -> None:
-                await _put(status, await _by_name(bot, media, lang, preparer, youtube) or t(lang, "shazam_gave_up"))
+                done = await _by_name(bot, media, lang, preparer, youtube)
+                if done:
+                    await _log_recognized()
+                await _put(status, done or t(lang, "shazam_gave_up"))
 
             if preparer.listen_later(media.file_id, media.ext, found, gave_up, media.unique_id):
                 logger.info("Shazam band: keyinroq fonda qayta so'rayman")
@@ -439,7 +457,9 @@ async def recognize_song(
         return None  # variantlar qidiruvi navbat joyisiz, after() da (pastda)
 
     async def after(status: Message) -> str | Card:
-        return await _song_result(bot, heard[0], media, lang, preparer, youtube, status)
+        done = await _song_result(bot, heard[0], media, lang, preparer, youtube, status)
+        await _log_recognized()
+        return done
 
     local = preparer.sound_for(media.unique_id)  # bot yuborgan video: ovozi saqlangan, Telegram'dan olinmaydi
     if local is not None:
@@ -628,7 +648,7 @@ def results_view(
 
 async def search_text(
     bot: Bot, source: Message, text: str, window: Message | None, user: UserRecord, lang: str | None,
-    finder: LyricsFinder, youtube: YoutubeSearch, preparer: Preparer,
+    finder: LyricsFinder, youtube: YoutubeSearch, preparer: Preparer, db: Database | None = None,
 ) -> None:
     """Matndan qidirish (@Instagrambot kabi): bitta so'z ham bo'ladi, YouTube'dagi 10 ta natija darhol.
 
@@ -648,12 +668,16 @@ async def search_text(
     if videos:
         view, markup = results_view(lang, query, _remember(query), videos, 0, await bot_name(bot))
         await _show(source, status, view, markup)
+        if db is not None:
+            await record_usage(db, user.id, "search")
         await preparer.prefetch(video_ids(videos))
         return
     hits = await finder.find(query, user.id)
     if hits:
         await _show(source, status, format_hits(lang, hits, await bot_name(bot)),
                     tracks_kb(lang, [_hit_ref(hit) for hit in hits]))
+        if db is not None:
+            await record_usage(db, user.id, "search")
     else:
         await _show(source, status, t(lang, "lyrics_not_found"), google_kb(lang, f"{query[:100]} lyrics"))
 
@@ -725,15 +749,15 @@ async def on_track(
         async with turn:
             if kind == "v":
                 sent = await deliver(bot, chat_id, None, watch_url(ref), BEST_RES, lang, db, settings, downloader,
-                                     queue, preparer, reply_to=card.message_id, song_card=False)
+                                     queue, preparer, reply_to=card.message_id, song_card=False, track_user_id=user.id)
                 await remember_sent(db, chat_id, "v", ref, sent[0].message_id if sent else None)
             elif kind == "l":
                 assert song_info is not None
-                await send_song_lyrics(bot, card, *song_info, ref, lang, db, lyrics_finder)
+                await send_song_lyrics(bot, card, *song_info, ref, lang, db, lyrics_finder, user_id=user.id)
             else:
                 choices, query = (_choices(card, ref), None) if kind == "a" else ([], _QUERIES.get(ref))
                 await send_track(bot, card, choices, query, lang, db, settings, downloader, queue, youtube, preparer,
-                                 remember_as=ref, what=kind)
+                                 remember_as=ref, what=kind, user_id=user.id)
     finally:
         limits.finish_once(once)
 
@@ -832,7 +856,7 @@ async def _find_card_lyrics(
 
 async def send_song_lyrics(
     bot: Bot, card: Message, artist: str, title: str, ref: str, lang: str | None, db: Database,
-    lyrics_finder: LyricsFinder,
+    lyrics_finder: LyricsFinder, user_id: int | None = None,
 ) -> None:
     """Qo'shiq matnini topib (yoki keshdan olib), kartochkaga javob qilib yuboradi."""
     cache_key = _lyrics_cache_key(artist, title)
@@ -863,6 +887,7 @@ async def send_song_lyrics(
         for extra in messages[1:]:
             await bot.send_message(card.chat.id, extra, link_preview_options=preview, reply_parameters=_reply_to(card))
         await remember_sent(db, card.chat.id, "l", ref, first.message_id)
+        await record_usage(db, user_id or card.chat.id, "lyrics")
     except Exception:
         await delete_quietly(status)
         raise
@@ -896,7 +921,7 @@ def _track_error(lang: str | None, kind: str, settings: Settings) -> str:
 async def send_track(
     bot: Bot, card: Message, choices: list[tuple[str | None, str]], query: str | None, lang: str | None,
     db: Database, settings: Settings, downloader: Downloader, queue: JobQueue, youtube: YoutubeSearch,
-    preparer: Preparer, remember_as: str | None = None, what: str = "a",
+    preparer: Preparer, remember_as: str | None = None, what: str = "a", user_id: int | None = None,
 ) -> None:
     """Qo'shiqning ovozi (M4A): Telegram'da musiqa bo'lib — nomi, ijrochisi va muqovasi bilan chiqadi.
 
@@ -932,6 +957,7 @@ async def send_track(
                 continue
             await remember_sent(db, chat_id, what, remember_as, sent_id)
             await remember_sent(db, chat_id, "a", vid, sent_id)
+            await record_usage(db, user_id or chat_id, "audio")
             first = choices[0][0]
             if n and first and label:  # boshqa variant yuborildi: odam bilib tursin
                 await _edit_quietly(status, t(lang, "track_replaced", bad=first, good=label))

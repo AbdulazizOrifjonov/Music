@@ -80,6 +80,24 @@ MIGRATIONS: list[str] = [
         saved_at   REAL NOT NULL                        -- unix vaqt (soniya)
     );
     """,
+    # 8-qadam: adminlar va foydalanish statistikasi (ilovalar, musiqa, faol foydalanuvchilar).
+    """
+    ALTER TABLE users ADD COLUMN last_seen REAL NOT NULL DEFAULT 0;
+    CREATE TABLE admins (
+        user_id    INTEGER PRIMARY KEY,
+        added_by   INTEGER,
+        created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    );
+    CREATE TABLE usage_events (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id    INTEGER NOT NULL,
+        kind       TEXT NOT NULL,
+        site       TEXT,
+        created_at REAL NOT NULL
+    );
+    CREATE INDEX usage_events_time ON usage_events (created_at);
+    CREATE INDEX usage_events_kind_site ON usage_events (kind, site);
+    """,
 ]
 
 @dataclass(slots=True)
@@ -89,6 +107,23 @@ class UserRecord:
     tz: str
     is_banned: bool
     menu: int = 0  # foydalanuvchiga yuborilgan pastki menyu versiyasi
+    last_seen: float = 0.0
+
+
+@dataclass(slots=True)
+class AdminStats:
+    total_users: int
+    new_24h: int
+    active_24h: int
+    active_7d: int
+    langs: dict[str, int]
+    total_downloads: int
+    downloads_24h: int
+    by_site: list[tuple[str, int]]
+    by_site_24h: dict[str, int]
+    music_counts: dict[str, int]
+    music_24h: int
+    extra_admins: int
 
 
 class Database:
@@ -131,13 +166,13 @@ class Database:
 
     async def get_user(self, user_id: int) -> UserRecord | None:
         async with self.conn.execute(
-            "SELECT id, lang, tz, is_banned, menu FROM users WHERE id = ?", (user_id,)
+            "SELECT id, lang, tz, is_banned, menu, last_seen FROM users WHERE id = ?", (user_id,)
         ) as cur:
             row = await cur.fetchone()
         if row is None:
             return None
         return UserRecord(id=row["id"], lang=row["lang"], tz=row["tz"], is_banned=bool(row["is_banned"]),
-                          menu=row["menu"])
+                          menu=row["menu"], last_seen=float(row["last_seen"] or 0.0))
 
     async def get_or_create_user(self, user_id: int, tz: str, menu: int = 0) -> UserRecord:
         user = await self.get_user(user_id)
@@ -156,6 +191,98 @@ class Database:
     async def set_lang(self, user_id: int, lang: str) -> None:
         await self.conn.execute("UPDATE users SET lang = ? WHERE id = ?", (lang, user_id))
         await self.conn.commit()
+
+    async def touch_user(self, user_id: int, ts: float | None = None) -> None:
+        await self.conn.execute("UPDATE users SET last_seen = ? WHERE id = ?", (self._clock() if ts is None else ts, user_id))
+        await self.conn.commit()
+
+    # --- adminlar ---
+
+    async def is_admin(self, user_id: int, owner_id: int | None) -> bool:
+        if owner_id is not None and user_id == owner_id:
+            return True
+        async with self.conn.execute("SELECT 1 FROM admins WHERE user_id = ?", (user_id,)) as cur:
+            return await cur.fetchone() is not None
+
+    async def list_admins(self) -> list[int]:
+        async with self.conn.execute("SELECT user_id FROM admins ORDER BY created_at ASC, user_id ASC") as cur:
+            return [int(row["user_id"]) for row in await cur.fetchall()]
+
+    async def add_admin(self, user_id: int, added_by: int | None = None) -> bool:
+        cur = await self.conn.execute(
+            "INSERT OR IGNORE INTO admins (user_id, added_by) VALUES (?, ?)", (user_id, added_by)
+        )
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    async def remove_admin(self, user_id: int) -> bool:
+        cur = await self.conn.execute("DELETE FROM admins WHERE user_id = ?", (user_id,))
+        await self.conn.commit()
+        return cur.rowcount > 0
+
+    # --- statistika ---
+
+    async def log_event(self, user_id: int, kind: str, site: str | None = None) -> None:
+        await self.conn.execute(
+            "INSERT INTO usage_events (user_id, kind, site, created_at) VALUES (?, ?, ?, ?)",
+            (user_id, kind, site, self._clock()),
+        )
+        await self.conn.commit()
+
+    async def get_stats(self) -> AdminStats:
+        now = self._clock()
+        day_ago = now - 86_400
+        week_ago = now - 7 * 86_400
+        async with self.conn.execute(
+            "SELECT COUNT(*) AS total, "
+            "SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END) AS a24, "
+            "SUM(CASE WHEN last_seen >= ? THEN 1 ELSE 0 END) AS a7 "
+            "FROM users",
+            (day_ago, week_ago),
+        ) as cur:
+            u = await cur.fetchone()
+        async with self.conn.execute(
+            "SELECT COUNT(*) FROM users WHERE created_at >= strftime('%Y-%m-%dT%H:%M:%SZ', ?, 'unixepoch')",
+            (day_ago,),
+        ) as cur:
+            (new_24h,) = await cur.fetchone()
+        async with self.conn.execute("SELECT COALESCE(lang, 'none') AS l, COUNT(*) AS c FROM users GROUP BY l") as cur:
+            langs = {str(r["l"]): int(r["c"]) for r in await cur.fetchall()}
+        async with self.conn.execute(
+            "SELECT COALESCE(site, 'other') AS s, COUNT(*) AS total, "
+            "SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS d24 "
+            "FROM usage_events WHERE kind = 'download' GROUP BY s ORDER BY total DESC, s ASC",
+            (day_ago,),
+        ) as cur:
+            site_rows = await cur.fetchall()
+        by_site = [(str(r["s"]), int(r["total"])) for r in site_rows]
+        by_site_24h = {str(r["s"]): int(r["d24"] or 0) for r in site_rows}
+        total_downloads = sum(cnt for _, cnt in by_site)
+        downloads_24h = sum(by_site_24h.values())
+        async with self.conn.execute(
+            "SELECT kind, COUNT(*) AS total, SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END) AS d24 "
+            "FROM usage_events WHERE kind != 'download' GROUP BY kind",
+            (day_ago,),
+        ) as cur:
+            m_rows = await cur.fetchall()
+        music_counts = {str(r["kind"]): int(r["total"]) for r in m_rows}
+        music_24h = sum(int(r["d24"] or 0) for r in m_rows)
+        async with self.conn.execute("SELECT COUNT(*) FROM admins") as cur:
+            (extra_admins,) = await cur.fetchone()
+        return AdminStats(
+            total_users=int(u["total"] or 0),
+            new_24h=int(new_24h or 0),
+            active_24h=int(u["a24"] or 0),
+            active_7d=int(u["a7"] or 0),
+            langs=langs,
+            total_downloads=total_downloads,
+            downloads_24h=downloads_24h,
+            by_site=by_site,
+            by_site_24h=by_site_24h,
+            music_counts=music_counts,
+            music_24h=music_24h,
+            extra_admins=int(extra_admins or 0),
+        )
 
     # --- kesh ---
 

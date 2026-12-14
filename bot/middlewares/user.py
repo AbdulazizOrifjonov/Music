@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -42,6 +43,10 @@ class UserMiddleware(BaseMiddleware):
         user = await db.get_or_create_user(tg_user.id, settings.default_tz, MENU_VERSION)
         if user.is_banned:
             return None
+        now = time.time()
+        if now - user.last_seen >= 60:
+            await db.touch_user(user.id, now)
+            user.last_seen = now
         if isinstance(event, Message) and private and user.lang and user.menu < MENU_VERSION:
             await refresh_menu(event, user, db)
 
