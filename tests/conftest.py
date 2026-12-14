@@ -404,7 +404,7 @@ def no_waiting(monkeypatch):
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(_env_file=None, bot_token=TOKEN)
+    return Settings(_env_file=None, bot_token=TOKEN, admin_ids=())
 
 
 @pytest.fixture

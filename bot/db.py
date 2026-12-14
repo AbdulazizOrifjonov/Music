@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -198,9 +198,13 @@ class Database:
 
     # --- adminlar ---
 
-    async def is_admin(self, user_id: int, owner_id: int | None) -> bool:
-        if owner_id is not None and user_id == owner_id:
-            return True
+    async def is_admin(self, user_id: int, owner_id: int | Collection[int] | None) -> bool:
+        if owner_id is not None:
+            if isinstance(owner_id, int):
+                if user_id == owner_id:
+                    return True
+            elif user_id in owner_id:
+                return True
         async with self.conn.execute("SELECT 1 FROM admins WHERE user_id = ?", (user_id,)) as cur:
             return await cur.fetchone() is not None
 

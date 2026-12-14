@@ -35,7 +35,7 @@ class AdminStates(StatesGroup):
 
 
 def _is_owner(user_id: int, settings: Settings) -> bool:
-    return settings.admin_id is not None and user_id == settings.admin_id
+    return user_id in settings.owner_ids
 
 
 def _user_link(user_id: int | None) -> str:
@@ -48,7 +48,7 @@ def _site_label(site: str) -> str:
     return SITE_LABELS.get(site, site.title())
 
 
-def _format_stats(stats: AdminStats, lang: str | None, owner_id: int | None) -> str:
+def _format_stats(stats: AdminStats, lang: str | None, owner_ids: tuple[int, ...]) -> str:
     langs = stats.langs
     other = sum(v for k, v in langs.items() if k not in ("uz", "ru", "en"))
     users_block = t(
@@ -81,13 +81,19 @@ def _format_stats(stats: AdminStats, lang: str | None, owner_id: int | None) -> 
         search=mc.get("search", 0),
         lyrics=mc.get("lyrics", 0),
     )
-    admins_block = t(lang, "adm_count", count=(1 if owner_id is not None else 0) + stats.extra_admins)
+    admins_block = t(lang, "adm_count", count=len(owner_ids) + stats.extra_admins)
     return "\n\n".join([t(lang, "adm_title"), users_block, "\n".join(apps), music_block, admins_block])
 
 
-def _format_admins(lang: str | None, owner_id: int | None, admins: list[int]) -> str:
+def _format_admins(lang: str | None, owner_ids: tuple[int, ...], admins: list[int]) -> str:
+    owners = ", ".join(_user_link(uid) for uid in owner_ids) or "—"
     items = "\n".join(f"• {_user_link(uid)}" for uid in admins) or t(lang, "adm_admins_none")
-    return t(lang, "adm_admins_title", owner=_user_link(owner_id), items=items)
+    return t(lang, "adm_admins_title", owner=owners, items=items)
+
+
+def _extra_admins(admins: list[int], owner_ids: tuple[int, ...]) -> list[int]:
+    owners = set(owner_ids)
+    return [uid for uid in admins if uid not in owners]
 
 
 def _extract_target_id(message: Message) -> int | None:
@@ -105,13 +111,13 @@ def _extract_target_id(message: Message) -> int | None:
 async def cmd_admin(
     message: Message, user: UserRecord, lang: str | None, db: Database, settings: Settings, state: FSMContext,
 ) -> None:
-    if not await db.is_admin(user.id, settings.admin_id):
+    if not await db.is_admin(user.id, settings.owner_ids):
         await message.answer(t(lang, "unknown"))
         return
     await state.clear()
     stats = await db.get_stats()
     await message.answer(
-        _format_stats(stats, lang, settings.admin_id),
+        _format_stats(stats, lang, settings.owner_ids),
         reply_markup=admin_panel_kb(lang, _is_owner(user.id, settings)),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
@@ -130,7 +136,7 @@ async def on_admin_id_input(
         await message.answer(t(lang, "adm_bad_id"), reply_markup=admin_add_kb(lang))
         return
     await state.clear()
-    if target_id == settings.admin_id:
+    if target_id in settings.owner_ids:
         notice = t(lang, "adm_exists", user=_user_link(target_id))
     elif await db.add_admin(target_id, user.id):
         notice = t(lang, "adm_added", user=_user_link(target_id))
@@ -140,9 +146,9 @@ async def on_admin_id_input(
     else:
         notice = t(lang, "adm_exists", user=_user_link(target_id))
 
-    admins = await db.list_admins()
+    admins = _extra_admins(await db.list_admins(), settings.owner_ids)
     await message.answer(
-        f"{notice}\n\n{_format_admins(lang, settings.admin_id, admins)}",
+        f"{notice}\n\n{_format_admins(lang, settings.owner_ids, admins)}",
         reply_markup=admin_list_kb(lang, admins),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
@@ -153,7 +159,7 @@ async def on_admin_action(
     callback: CallbackQuery, callback_data: AdminCb, user: UserRecord, lang: str | None,
     db: Database, settings: Settings, state: FSMContext,
 ) -> None:
-    if not await db.is_admin(user.id, settings.admin_id):
+    if not await db.is_admin(user.id, settings.owner_ids):
         await callback.answer(t(lang, "button_expired"), show_alert=True)
         return
     msg = callback.message if isinstance(callback.message, Message) else None
@@ -168,7 +174,7 @@ async def on_admin_action(
         stats = await db.get_stats()
         with suppress(TelegramBadRequest):
             await msg.edit_text(
-                _format_stats(stats, lang, settings.admin_id),
+                _format_stats(stats, lang, settings.owner_ids),
                 reply_markup=admin_panel_kb(lang, is_owner),
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             )
@@ -181,10 +187,10 @@ async def on_admin_action(
 
     if action == "admins":
         await state.clear()
-        admins = await db.list_admins()
+        admins = _extra_admins(await db.list_admins(), settings.owner_ids)
         with suppress(TelegramBadRequest):
             await msg.edit_text(
-                _format_admins(lang, settings.admin_id, admins),
+                _format_admins(lang, settings.owner_ids, admins),
                 reply_markup=admin_list_kb(lang, admins),
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             )
@@ -196,12 +202,12 @@ async def on_admin_action(
     elif action == "del":
         await state.clear()
         uid = callback_data.user_id
-        if uid and uid != settings.admin_id:
+        if uid and uid not in settings.owner_ids:
             await db.remove_admin(uid)
-        admins = await db.list_admins()
+        admins = _extra_admins(await db.list_admins(), settings.owner_ids)
         with suppress(TelegramBadRequest):
             await msg.edit_text(
-                _format_admins(lang, settings.admin_id, admins),
+                _format_admins(lang, settings.owner_ids, admins),
                 reply_markup=admin_list_kb(lang, admins),
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             )

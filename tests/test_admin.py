@@ -135,3 +135,28 @@ async def test_owner_can_add_remove_and_delegate_admins(tg, db):
 
     await tg._feed(message=sub_cmd)
     assert tg.sent_texts() == [t("en", "unknown")]
+
+
+async def test_multiple_super_admins_both_have_full_access(tg, db):
+    tg.settings.admin_ids = (1594150529, 7307638835)
+    for idx, uid in enumerate((1594150529, 7307638835), start=1):
+        await db.get_or_create_user(uid, "Asia/Tashkent")
+        await db.set_lang(uid, "uz")
+        await db.set_menu(uid, 3)
+        actor = User(id=uid, is_bot=False, first_name=f"Super{idx}")
+        cmd = Message(
+            message_id=7000 + idx, date=datetime.now(UTC), chat=Chat(id=uid, type="private"),
+            from_user=actor, text="/admin",
+        )
+        await tg._feed(message=cmd)
+        panel = next(c for c in reversed(tg.calls) if isinstance(c, SendMessage))
+        assert [cb for _, cb in _buttons(panel.reply_markup)] == ["adm:stats:0", "adm:admins:0", "nav:close"]
+
+        from aiogram.types import CallbackQuery
+        await tg._feed(callback_query=CallbackQuery(
+            id=f"super-{idx}", from_user=actor, chat_instance="ci",
+            data=AdminCb(action="admins").pack(), message=_as_message(panel, msg_id=8000 + idx),
+        ))
+        edited = next(c for c in tg.calls if isinstance(c, EditMessageText))
+        assert "1594150529" in edited.text and "7307638835" in edited.text
+        assert [cb for _, cb in _buttons(edited.reply_markup)] == ["adm:add:0", "adm:stats:0"]

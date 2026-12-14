@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 ENV_FILE = BASE_DIR / ".env"
 
 # BotFather tokeni shunday ko'rinadi: 123456789:AAH...(30+ belgi)
 TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
+# Botning asosiy super-adminlari (ADMIN_IDS yozilmasa shu ID lar amal qiladi)
+DEFAULT_SUPER_ADMINS: tuple[int, ...] = (1594150529, 7307638835)
 
 
 class Settings(BaseSettings):
@@ -29,6 +33,7 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = ""
     admin_id: int | None = None
+    admin_ids: Annotated[tuple[int, ...], NoDecode] = DEFAULT_SUPER_ADMINS
     # Telegram oddiy Bot API 50 MB bilan cheklangan; Local Bot API (TELEGRAM_API_URL) bilan 2000 MB gacha.
     max_file_mb: int = Field(50, ge=1, le=2000)
     telegram_api_url: str | None = None
@@ -51,6 +56,36 @@ class Settings(BaseSettings):
     db_path: Path = BASE_DIR / "data" / "bot.db"
     log_file: Path = BASE_DIR / "logs" / "bot.log"  # xatolarni keyin o'qish uchun
     tmp_dir: Path = BASE_DIR / "tmp"  # vaqtinchalik fayllar; bot ishga tushganda tozalanadi
+
+    @property
+    def owner_ids(self) -> tuple[int, ...]:
+        """Barcha super-adminlarning takrorlanmagan ID lari."""
+        ids = ([self.admin_id] if self.admin_id is not None else []) + list(self.admin_ids)
+        return tuple(dict.fromkeys(ids))
+
+    @field_validator("admin_ids", mode="before")
+    @classmethod
+    def _parse_admin_ids(cls, value: object) -> tuple[int, ...]:
+        if value is None:
+            return ()
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw or raw.lower() in ("none", "-"):
+                return ()
+            parts = [p for p in re.split(r"[\s,;]+", raw) if p]
+        elif isinstance(value, Iterable):
+            parts = list(value)
+        else:
+            raise ValueError("super-admin ID lari vergul bilan ajratilgan raqamlar bo'lishi kerak")
+        ids: list[int] = []
+        for item in parts:
+            if isinstance(item, bool):
+                raise ValueError("raqamli ID noto'g'ri")
+            text = str(item).strip()
+            if not text.isdigit() or int(text) <= 0:
+                raise ValueError("super-admin ID lari musbat butun son bo'lishi kerak")
+            ids.append(int(text))
+        return tuple(dict.fromkeys(ids))
 
     @field_validator("bot_token")
     @classmethod
