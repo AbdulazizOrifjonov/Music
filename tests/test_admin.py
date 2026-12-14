@@ -160,3 +160,21 @@ async def test_multiple_super_admins_both_have_full_access(tg, db):
         edited = next(c for c in tg.calls if isinstance(c, EditMessageText))
         assert "1594150529" in edited.text and "7307638835" in edited.text
         assert [cb for _, cb in _buttons(edited.reply_markup)] == ["adm:add:0", "adm:stats:0"]
+
+
+async def test_admin_gets_shortcut_in_start_settings_and_menu(tg):
+    from aiogram.methods import SetMyCommands
+    tg.settings.admin_id = USER_ID
+    await choose(tg, "uz")
+    shortcut = next(c for c in reversed(tg.calls) if isinstance(c, SendMessage))
+    assert shortcut.text == t("uz", "adm_btn_open")
+    assert _buttons(shortcut.reply_markup) == [(t("uz", "adm_btn_open"), "adm:stats:0")]
+    assert any(isinstance(c, SetMyCommands) and any(cmd.command == "admin" for cmd in c.commands) for c in tg.calls)
+
+    await tg.send("/settings")
+    [st_msg] = [c for c in tg.calls if isinstance(c, SendMessage)]
+    assert "adm:stats:0" in [cb for _, cb in _buttons(st_msg.reply_markup)]
+
+    await tg.press("adm:stats:0", window=_as_message(st_msg, msg_id=505))
+    panel = next(c for c in tg.calls if isinstance(c, EditMessageText))
+    assert "Admin panel" in panel.text

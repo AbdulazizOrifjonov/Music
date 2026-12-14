@@ -6,9 +6,9 @@ import logging
 from contextlib import suppress
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import BotCommand, BotCommandScopeChat, CallbackQuery, Message
 
 from bot.db import Database
 from bot.keyboards import NavCb
@@ -102,6 +102,28 @@ async def record_usage(db: Database, user_id: int, kind: str, site: str | None =
         await db.log_event(user_id, kind, site)
     except Exception as exc:  # noqa: BLE001
         logger.debug("Statistika yozilmadi: %r", exc)
+
+
+def public_commands(lang: str | None) -> list[BotCommand]:
+    """Hamma foydalanuvchilar ko'radigan '/' buyruqlar ro'yxati."""
+    return [
+        BotCommand(command="start", description=t(lang, "cmd_start")),
+        BotCommand(command="help", description=t(lang, "cmd_help")),
+        BotCommand(command="settings", description=t(lang, "cmd_settings")),
+    ]
+
+
+async def sync_admin_commands(bot: Bot, user_id: int, lang: str | None = None) -> None:
+    """Adminning shaxsiy chat menyusiga (/ tugmasiga) /admin buyrug'ini qo'shadi."""
+    commands = [*public_commands(lang), BotCommand(command="admin", description=t(lang, "cmd_admin"))]
+    with suppress(TelegramAPIError):
+        await bot.set_my_commands(commands, scope=BotCommandScopeChat(chat_id=user_id))
+
+
+async def clear_admin_commands(bot: Bot, user_id: int) -> None:
+    """Adminlikdan olinganda shaxsiy menyudagi /admin buyrug'ini olib tashlaydi."""
+    with suppress(TelegramAPIError):
+        await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=user_id))
 
 
 @router.callback_query(NavCb.filter(F.action == "close"))

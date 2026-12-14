@@ -138,11 +138,19 @@ def no_menu() -> ReplyKeyboardRemove:
     return ReplyKeyboardRemove(remove_keyboard=True)
 
 
-def settings_kb(lang: str | None) -> InlineKeyboardMarkup:
+def settings_kb(lang: str | None, is_admin: bool = False) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "btn_change_lang"), callback_data=NavCb(action="lang"))
+    if is_admin:
+        kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
     kb.button(text=t(lang, "btn_back"), callback_data=NavCb(action="close"))
     kb.adjust(1)
+    return kb.as_markup()
+
+
+def admin_shortcut_kb(lang: str | None) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
     return kb.as_markup()
 
 

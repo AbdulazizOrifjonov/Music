@@ -147,7 +147,9 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Botni boshlash",
     "cmd_help": "Yordam",
     "cmd_settings": "Tilni o'zgartirish",
+    "cmd_admin": "Admin panel",
     # --- admin panel ---
+    "adm_btn_open": "🛡 Admin panel",
     "adm_title": "🛡 <b>Admin panel — Statistika</b>",
     "adm_users": (
         "👥 <b>Foydalanuvchilar</b>\n"

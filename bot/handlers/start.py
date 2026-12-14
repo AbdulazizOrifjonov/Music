@@ -7,26 +7,32 @@ from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
+from bot.config import Settings
 from bot.db import Database, UserRecord
-from bot.handlers.common import close_window
-from bot.keyboards import LangCb, lang_kb, no_menu
+from bot.handlers.common import close_window, sync_admin_commands
+from bot.keyboards import LangCb, admin_shortcut_kb, lang_kb, no_menu
 from bot.texts import DEFAULT_LANG, LANGS, t, variants
 
 router = Router(name="start")
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, lang: str | None, state: FSMContext) -> None:
+async def cmd_start(
+    message: Message, user: UserRecord, lang: str | None, db: Database, settings: Settings, bot: Bot, state: FSMContext,
+) -> None:
     await state.clear()  # boshlangan har qanday ish bekor qilinadi
     if lang is None:
         await message.answer(t(None, "choose_lang"), reply_markup=lang_kb())
         return
     await message.answer(t(lang, "welcome"), reply_markup=no_menu())
+    if await db.is_admin(user.id, settings.owner_ids):
+        await sync_admin_commands(bot, user.id, lang)
+        await message.answer(t(lang, "adm_btn_open"), reply_markup=admin_shortcut_kb(lang))
 
 
 @router.callback_query(LangCb.filter())
 async def on_lang_chosen(
-    callback: CallbackQuery, callback_data: LangCb, user: UserRecord, db: Database, bot: Bot
+    callback: CallbackQuery, callback_data: LangCb, user: UserRecord, db: Database, settings: Settings, bot: Bot
 ) -> None:
     code = callback_data.code if callback_data.code in LANGS else DEFAULT_LANG
     first_time = user.lang is None
@@ -35,6 +41,9 @@ async def on_lang_chosen(
     await close_window(callback)
     text = t(code, "welcome") if first_time else t(code, "lang_changed")
     await bot.send_message(user.id, text, reply_markup=no_menu())
+    if await db.is_admin(user.id, settings.owner_ids):
+        await sync_admin_commands(bot, user.id, code)
+        await bot.send_message(user.id, t(code, "adm_btn_open"), reply_markup=admin_shortcut_kb(code))
 
 
 @router.message(F.text.in_(variants("old_btn_reminders")))

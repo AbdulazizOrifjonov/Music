@@ -14,6 +14,7 @@ from aiogram.types import CallbackQuery, LinkPreviewOptions, Message, MessageOri
 
 from bot.config import Settings
 from bot.db import AdminStats, Database, UserRecord
+from bot.handlers.common import clear_admin_commands, sync_admin_commands
 from bot.keyboards import AdminCb, admin_add_kb, admin_list_kb, admin_panel_kb
 from bot.texts import t
 
@@ -141,8 +142,10 @@ async def on_admin_id_input(
     elif await db.add_admin(target_id, user.id):
         notice = t(lang, "adm_added", user=_user_link(target_id))
         target_user = await db.get_user(target_id)
+        target_lang = target_user.lang if target_user else None
+        await sync_admin_commands(bot, target_id, target_lang)
         with suppress(TelegramAPIError):
-            await bot.send_message(target_id, t(target_user.lang if target_user else None, "adm_granted"))
+            await bot.send_message(target_id, t(target_lang, "adm_granted"))
     else:
         notice = t(lang, "adm_exists", user=_user_link(target_id))
 
@@ -157,7 +160,7 @@ async def on_admin_id_input(
 @router.callback_query(AdminCb.filter())
 async def on_admin_action(
     callback: CallbackQuery, callback_data: AdminCb, user: UserRecord, lang: str | None,
-    db: Database, settings: Settings, state: FSMContext,
+    db: Database, settings: Settings, bot: Bot, state: FSMContext,
 ) -> None:
     if not await db.is_admin(user.id, settings.owner_ids):
         await callback.answer(t(lang, "button_expired"), show_alert=True)
@@ -203,7 +206,8 @@ async def on_admin_action(
         await state.clear()
         uid = callback_data.user_id
         if uid and uid not in settings.owner_ids:
-            await db.remove_admin(uid)
+            if await db.remove_admin(uid):
+                await clear_admin_commands(bot, uid)
         admins = _extra_admins(await db.list_admins(), settings.owner_ids)
         with suppress(TelegramBadRequest):
             await msg.edit_text(

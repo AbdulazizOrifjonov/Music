@@ -23,13 +23,13 @@ from aiogram.client.session.aiohttp import AiohttpSession
 from aiogram.client.telegram import TelegramAPIServer
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramUnauthorizedError
-from aiogram.types import BotCommand
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
 
 from bot.config import Settings, load_settings
 from bot.db import Database
 from bot.handlers import get_routers
+from bot.handlers.common import public_commands, sync_admin_commands
 from bot.logs import setup_logging
 from bot.middlewares.errors import on_error
 from bot.middlewares.retry import RetryAfter
@@ -44,21 +44,24 @@ from bot.services.prepare import Preparer
 from bot.services.queue import JobQueue
 from bot.services.recognizer import Recognizer
 from bot.services.sounds import SoundStore
-from bot.texts import DEFAULT_LANG, LANGS, t
+from bot.texts import DEFAULT_LANG, LANGS
 
 logger = logging.getLogger("bot")
 
 
-async def set_commands(bot: Bot) -> None:
-    """Telegram'dagi "/" menyusi. Muhim emas: ishlamasa, bot baribir ishlayveradi."""
+async def set_commands(bot: Bot, settings: Settings | None = None, db: Database | None = None) -> None:
+    """Telegram'dagi "/" menyusi (adminlar uchun shaxsiy chatda /admin ham). Muhim emas: xato chiqsa ham bot ishlaydi."""
     try:
         for lang in LANGS:
-            commands = [
-                BotCommand(command="start", description=t(lang, "cmd_start")),
-                BotCommand(command="help", description=t(lang, "cmd_help")),
-                BotCommand(command="settings", description=t(lang, "cmd_settings")),
-            ]
-            await bot.set_my_commands(commands, language_code=None if lang == DEFAULT_LANG else lang)
+            await bot.set_my_commands(
+                public_commands(lang), language_code=None if lang == DEFAULT_LANG else lang
+            )
+        admin_ids: set[int] = set(settings.owner_ids) if settings is not None else set()
+        if db is not None:
+            admin_ids.update(await db.list_admins())
+        for uid in sorted(admin_ids):
+            user = await db.get_user(uid) if db is not None else None
+            await sync_admin_commands(bot, uid, user.lang if user else None)
     except Exception as exc:  # noqa: BLE001
         logger.warning("Buyruqlar menyusini o'rnatib bo'lmadi: %r", exc)
 
