@@ -22,7 +22,7 @@ async def test_first_start_asks_language(tg, db):
     assert msg.text == t(None, "choose_lang")
     assert isinstance(msg.reply_markup, InlineKeyboardMarkup)
     data = [b.callback_data for row in msg.reply_markup.inline_keyboard for b in row]
-    assert data == ["lang:uz", "lang:ru"]
+    assert data == ["lang:uz", "lang:ru", "lang:en"]
     assert (await db.get_user(USER_ID)).lang is None
 
 
@@ -68,6 +68,16 @@ async def test_russian_language(tg):
     assert tg.sent_texts() == [t("ru", "welcome")]
     await tg.send("❓ Помощь")
     assert tg.sent_texts() == [t("ru", "help")]
+
+
+async def test_english_language(tg, db):
+    await choose(tg, "en")
+    assert tg.sent_texts() == [t("en", "welcome")]
+    assert (await db.get_user(USER_ID)).lang == "en"
+    await tg.send("❓ Help")
+    assert tg.sent_texts() == [t("en", "help")]
+    await tg.send("/settings")
+    assert "English" in tg.sent_texts()[0]
 
 
 async def test_settings_change_language(tg, db):

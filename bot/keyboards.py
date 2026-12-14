@@ -116,9 +116,10 @@ def lang_kb(lang: str | None = None, with_back: bool = False) -> InlineKeyboardM
     kb = InlineKeyboardBuilder()
     kb.button(text="🇺🇿 O'zbekcha", callback_data=LangCb(code="uz"))
     kb.button(text="🇷🇺 Русский", callback_data=LangCb(code="ru"))
+    kb.button(text="🇬🇧 English", callback_data=LangCb(code="en"))
     if with_back:
         kb.button(text=t(lang, "btn_back"), callback_data=NavCb(action="close"))
-    kb.adjust(2, 1)
+    kb.adjust(2, 1, 1)
     return kb.as_markup()
 
 

@@ -2,7 +2,7 @@
 
 TEXTS: dict[str, str] = {
     # --- язык ---
-    "choose_lang": "🌐 Tilni tanlang\n🌐 Выберите язык",
+    "choose_lang": "🌐 Tilni tanlang\n🌐 Выберите язык\n🌐 Choose language",
     "lang_name": "Русский",
     "lang_changed": "✅ Язык изменён: Русский",
     # --- приветствие и меню ---

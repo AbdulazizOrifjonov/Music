@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from bot.texts import ru, uz
+from bot.texts import en, ru, uz
 
-LANGS: dict[str, dict[str, str]] = {"uz": uz.TEXTS, "ru": ru.TEXTS}
+LANGS: dict[str, dict[str, str]] = {"uz": uz.TEXTS, "ru": ru.TEXTS, "en": en.TEXTS}
 DEFAULT_LANG = "uz"
 
 
