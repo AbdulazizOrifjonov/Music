@@ -202,6 +202,13 @@
       font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 4px 2px;
     }
 
+    .sec-icon svg { width: 15px; height: 15px; display: block; }
+    .ico-inline {
+      width: 15px; height: 15px; display: inline-flex; align-items: center; justify-content: center;
+      vertical-align: -2.5px; flex-shrink: 0;
+    }
+    .ico-inline svg { width: 100%; height: 100%; display: block; }
+
     /* 4-col Category Tile Grid */
     .tile-grid {
       display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px;
@@ -211,19 +218,23 @@
       cursor: pointer; border: 0; background: transparent; padding: 0;
     }
     .tile-box {
-      width: 100%; aspect-ratio: 1 / 1; max-width: 72px;
-      border-radius: 16px; background: var(--accent-tint);
+      width: 100%; min-height: 76px; max-width: 78px; padding: 9px 4px 7px;
+      border-radius: 17px; background: var(--accent-tint);
       border: 1px solid #f7e6d9;
-      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px;
       position: relative; transition: transform 0.14s ease, border-color 0.14s ease;
     }
     .tile:active .tile-box { transform: scale(0.95); border-color: var(--accent); }
-    .tile-emoji { font-size: 24px; line-height: 1; }
+    .tile-ico {
+      width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;
+      filter: drop-shadow(0 3px 6px rgba(24, 24, 27, 0.10));
+    }
+    .tile-ico svg { width: 100%; height: 100%; display: block; }
     .tile-num {
-      margin-top: 4px; font-size: 12px; font-weight: 800; color: var(--text);
+      font-size: 12px; font-weight: 800; color: var(--text); line-height: 1.1;
     }
     .tile-pct {
-      position: absolute; top: 4px; right: 4px;
+      position: absolute; top: 4px; right: 4px; z-index: 2;
       font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
       background: #fff; color: var(--accent-deep); border: 1px solid #f6dcc8;
     }
@@ -393,7 +404,9 @@
 </head>
 <body>
   <div id="gate" class="gate hidden">
-    <div style="font-size:40px">🛡</div>
+    <div style="display:inline-flex;width:48px;height:48px;border-radius:14px;background:#fff4ec;color:#ef6723;align-items:center;justify-content:center">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>
+    </div>
     <h3 id="gateTitle" style="margin:8px 0 6px">Kirish cheklangan</h3>
     <p id="gateText" class="sub-muted" style="margin:0 0 14px"></p>
     <button class="btn-primary" onclick="loadData(true)">Qayta tekshirish</button>
@@ -416,7 +429,9 @@
           </svg>
         </button>
         <button id="alertBtn" class="circle-btn" title="Tizim va loglar">
-          🔔
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+          </svg>
           <span id="errBadge" class="dot-badge">0</span>
         </button>
       </div>
@@ -429,7 +444,7 @@
       <section id="view-home" class="view active">
         <div id="searchResultsCard" class="card hidden">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">🔎</span><span id="lblSearchTitle">Qidiruv natijalari</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></span><span id="lblSearchTitle">Qidiruv natijalari</span></div>
           </div>
           <div id="searchResultsBody"></div>
         </div>
@@ -441,7 +456,7 @@
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">📅</span><span id="lblDaily">Kunlik foydalanish</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18M8 14h3v3H8z"/></svg></span><span id="lblDaily">Kunlik foydalanish</span></div>
             <div id="dailyWindow" style="display:flex;gap:4px"></div>
           </div>
           <div id="dailyMetricChips" class="chart-controls"></div>
@@ -452,7 +467,7 @@
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">☷</span><span id="lblCats">Ilovalar va funksiyalar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg></span><span id="lblCats">Ilovalar va funksiyalar</span></div>
             <button class="sec-link" id="btnAllStats">Hammasi &gt;</button>
           </div>
           <div id="tileGrid" class="tile-grid"></div>
@@ -469,28 +484,28 @@
       <section id="view-stats" class="view">
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">👥</span><span id="lblUsers">Foydalanuvchilar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.8M16.5 3.6a3.5 3.5 0 0 1 0 6.8"/></svg></span><span id="lblUsers">Foydalanuvchilar</span></div>
           </div>
           <div id="kpiGrid" class="kpi-grid"></div>
         </div>
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">📱</span><span id="lblPlatforms">Ilovalar reytingi</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 19V11M10 19V5M16 19v-9M22 19H2"/></svg></span><span id="lblPlatforms">Ilovalar reytingi</span></div>
           </div>
           <div id="platformBars"></div>
         </div>
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">🎵</span><span id="lblMusic">Musiqa va qidiruv</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></span><span id="lblMusic">Musiqa va qidiruv</span></div>
           </div>
           <div id="musicBreakdown"></div>
         </div>
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">🌐</span><span id="lblLangs">Tillar va oxirgi faol foydalanuvchilar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg></span><span id="lblLangs">Tillar va oxirgi faol foydalanuvchilar</span></div>
           </div>
           <div id="langBreakdown" style="margin-bottom:12px"></div>
           <div id="recentUsersList"></div>
@@ -498,7 +513,7 @@
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">📆</span><span id="lblDailyTable">Kunlik jadval (14 kun)</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 10h18M9 10v11"/></svg></span><span id="lblDailyTable">Kunlik jadval (14 kun)</span></div>
           </div>
           <div id="dailyTableBody"></div>
         </div>
@@ -508,21 +523,21 @@
       <section id="view-admins" class="view">
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">👑</span><span id="lblOwners">Super-adminlar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/></svg></span><span id="lblOwners">Super-adminlar</span></div>
           </div>
           <div id="ownerList"></div>
         </div>
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">👮</span><span id="lblExtraAdmins">Qo'shimcha adminlar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></span><span id="lblExtraAdmins">Qo'shimcha adminlar</span></div>
           </div>
           <div id="extraAdminList"></div>
         </div>
 
         <div id="addAdminCard" class="card">
           <div class="sec-head" style="margin-bottom:4px">
-            <div class="sec-title"><span class="sec-icon">➕</span><span id="lblAddAdmin">Yangi admin qo'shish</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg></span><span id="lblAddAdmin">Yangi admin qo'shish</span></div>
           </div>
           <p id="lblAddHint" class="sub-muted" style="margin:0">
             Foydalanuvchi botga /id yozib olgan raqamli ID sini kiriting:
@@ -538,14 +553,14 @@
       <section id="view-system" class="view">
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">🩺</span><span id="lblSysTitle">Server va xizmatlar holati</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h3l2.5-6 4 12 3-7 2 1h3.5"/></svg></span><span id="lblSysTitle">Server va xizmatlar holati</span></div>
           </div>
           <div id="systemChecks"></div>
         </div>
 
         <div class="card">
           <div class="sec-head">
-            <div class="sec-title"><span class="sec-icon">📜</span><span id="lblLogsTitle">Oxirgi loglar</span></div>
+            <div class="sec-title"><span class="sec-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></span><span id="lblLogsTitle">Oxirgi loglar</span></div>
           </div>
           <div id="logFilters" class="filter-chips"></div>
           <div id="logBox" class="log-box"></div>
@@ -701,13 +716,49 @@
       },
     };
 
+    let _icoUid = 0;
+    const SVG_TILES = {
+      instagram: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="ig{{u}}" x1="4" y1="32" x2="32" y2="4" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#feda75"/><stop offset=".28" stop-color="#fa7e1e"/><stop offset=".6" stop-color="#d62976"/><stop offset=".85" stop-color="#962fbf"/><stop offset="1" stop-color="#4f5bd5"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#ig{{u}})"/><rect x="8.5" y="8.5" width="19" height="19" rx="5.5" stroke="#fff" stroke-width="2.3"/><circle cx="18" cy="18" r="4.4" stroke="#fff" stroke-width="2.3"/><circle cx="23.6" cy="12.4" r="1.35" fill="#fff"/></svg>`,
+      youtube: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="yt{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff2e2e"/><stop offset="1" stop-color="#cc0000"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#yt{{u}})"/><rect x="7" y="10.2" width="22" height="15.6" rx="4.6" fill="#fff"/><path d="M15.6 14.3a.7.7 0 0 1 1.05-.6l5.9 3.7a.7.7 0 0 1 0 1.2l-5.9 3.7a.7.7 0 0 1-1.05-.6v-7.4z" fill="#e10600"/></svg>`,
+      tiktok: `<svg viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="10" fill="#111115"/><path d="M21.2 9.5c.6 2.3 2.3 3.9 4.5 4.2v2.9c-1.7-.05-3.2-.65-4.5-1.6v5.9a5.6 5.6 0 1 1-4.8-5.55v3a2.7 2.7 0 1 0 1.9 2.55V9.5h2.9z" fill="#25f4ee" transform="translate(-.9 -.6)"/><path d="M21.2 9.5c.6 2.3 2.3 3.9 4.5 4.2v2.9c-1.7-.05-3.2-.65-4.5-1.6v5.9a5.6 5.6 0 1 1-4.8-5.55v3a2.7 2.7 0 1 0 1.9 2.55V9.5h2.9z" fill="#fe2c55" transform="translate(.9 .6)"/><path d="M21.2 9.5c.6 2.3 2.3 3.9 4.5 4.2v2.9c-1.7-.05-3.2-.65-4.5-1.6v5.9a5.6 5.6 0 1 1-4.8-5.55v3a2.7 2.7 0 1 0 1.9 2.55V9.5h2.9z" fill="#fff"/></svg>`,
+      pinterest: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="pin{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#f01435"/><stop offset="1" stop-color="#bd081c"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#pin{{u}})"/><path d="M18.3 8.5c-5.4 0-8.6 3.55-8.6 7.45 0 2.05 1.1 4.45 2.9 5.23.3.13.46.07.53-.2l.55-2.1c.04-.17.02-.3-.1-.46-.6-.73-1.08-1.95-1.08-3.1 0-3 2.25-5.7 5.95-5.7 3.2 0 5.42 2.15 5.42 5.1 0 3.38-1.72 5.74-3.95 5.74-1.22 0-2.14-.98-1.85-2.2.35-1.45 1.04-3.02 1.04-4.07 0-.94-.51-1.72-1.56-1.72-1.24 0-2.23 1.27-2.23 2.98 0 1.08.37 1.82.37 1.82l-1.5 6.3c-.44 1.86.08 4.15.14 4.38.03.13.18.17.27.06.15-.18 1.98-2.46 2.5-4.3l.94-3.52c.53.97 2.02 1.8 3.6 1.8 4.74 0 7.96-4.3 7.96-10.02 0-4.66-4-8.46-9.32-8.46z" fill="#fff"/></svg>`,
+      facebook: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="fb{{u}}" x1="18" y1="0" x2="18" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2787ff"/><stop offset="1" stop-color="#0a58ca"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#fb{{u}})"/><path d="M23.8 20.6l.8-4.8h-4.4v-3.1c0-1.3.64-2.58 2.7-2.58h2.1V6.1s-1.9-.32-3.72-.32c-3.8 0-6.28 2.3-6.28 6.46v3.56H11v4.8h4v15.4h5.2V20.6h3.6z" fill="#fff"/></svg>`,
+      snapchat: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="sc{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fffc00"/><stop offset="1" stop-color="#f3d200"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#sc{{u}})"/><path d="M18 8.3c-3.2 0-5.4 2.2-5.4 5.7v2.3c-.7-.25-1.35-.1-1.55.35-.25.55.15 1.15 1.35 1.6.15.75-.9 2.3-3.25 3.25-.45.18-.65.58-.48.95.25.55 1.2.85 2.4 1.05.25.05.38.22.44.58.08.45.28.75.78.75.55 0 1.25-.28 2.18-.28 1.15 0 1.9 1.25 3.53 1.25 1.63 0 2.38-1.25 3.53-1.25.93 0 1.63.28 2.18.28.5 0 .7-.3.78-.75.06-.36.19-.53.44-.58 1.2-.2 2.15-.5 2.4-1.05.17-.37-.03-.77-.48-.95-2.35-.95-3.4-2.5-3.25-3.25 1.2-.45 1.6-1.05 1.35-1.6-.2-.45-.85-.6-1.55-.35V14c0-3.5-2.2-5.7-5.4-5.7z" fill="#fff" stroke="#18181b" stroke-width="1.5" stroke-linejoin="round"/></svg>`,
+      shazam: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="sh{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1cb5ff"/><stop offset="1" stop-color="#0066ff"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#sh{{u}})"/><g transform="rotate(-45 18 18)" stroke="#fff" stroke-width="2.5" stroke-linecap="round"><path d="M17.5 13.2H11.5A3.3 3.3 0 0 0 11.5 19.8H16.5"/><path d="M18.5 22.8H24.5A3.3 3.3 0 0 0 24.5 16.2H19.5"/></g></svg>`,
+      song: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="sg{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ff8a3d"/><stop offset="1" stop-color="#ef4d23"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#sg{{u}})"/><path d="M14.5 23.2V12.2l11-2v10.5" stroke="#fff" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/><path d="M14.5 15.2l11-2" stroke="#fff" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="23.5" r="2.7" fill="#fff"/><circle cx="23" cy="21.3" r="2.7" fill="#fff"/></svg>`,
+      audio: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="au{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a855f7"/><stop offset="1" stop-color="#6d28d9"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#au{{u}})"/><path d="M9.5 15v6M13.8 11.5v13M18 8.5v19M22.2 12v12M26.5 15.5v5" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>`,
+      search: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="sr{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#0d9488"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#sr{{u}})"/><circle cx="16.2" cy="16.2" r="6" stroke="#fff" stroke-width="2.5"/><path d="M20.7 20.7 26 26" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/></svg>`,
+      lyrics: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="ly{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fbbf24"/><stop offset="1" stop-color="#d97706"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#ly{{u}})"/><rect x="9.5" y="8.5" width="17" height="19" rx="3" stroke="#fff" stroke-width="2.1"/><path d="M13 13.5h10M13 18h10M13 22.5h6.5" stroke="#fff" stroke-width="2.1" stroke-linecap="round"/></svg>`,
+      admins: `<svg viewBox="0 0 36 36" fill="none"><defs><linearGradient id="ad{{u}}" x1="0" y1="0" x2="36" y2="36" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#475569"/><stop offset="1" stop-color="#1e293b"/></linearGradient></defs><rect width="36" height="36" rx="10" fill="url(#ad{{u}})"/><path d="M18 8.5l7.5 3v5.8c0 4.9-3.2 9.1-7.5 10.5-4.3-1.4-7.5-5.6-7.5-10.5v-5.8L18 8.5z" fill="#fff" fill-opacity=".16" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><path d="M14.8 18.2l2.2 2.2 4.4-4.6" stroke="#ff8a3d" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    };
+    const UI_SVGS = {
+      download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+      music: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>`,
+      users: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="3.5"/><path d="M22 21v-2a4 4 0 0 0-3-3.8"/></svg>`,
+      spark: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2L12 3z"/></svg>`,
+      globe: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13 13 0 0 1 0 18M12 3a13 13 0 0 0 0 18"/></svg>`,
+      cal: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></svg>`,
+      share: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>`,
+      crown: `<svg viewBox="0 0 24 24" fill="none" stroke="#ef6723" stroke-width="2.2" stroke-linejoin="round"><path d="M3 18h18l-1.5-10-4.5 4-3-6-3 6-4.5-4L3 18z"/></svg>`,
+      shield: `<svg viewBox="0 0 24 24" fill="none" stroke="#ef6723" stroke-width="2.2" stroke-linejoin="round"><path d="M12 3l8 3v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>`,
+      log: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg>`,
+      app: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="5" y="2" width="14" height="20" rx="2.5"/><path d="M11 18h2"/></svg>`,
+    };
+    function tileSvg(key) {
+      const raw = SVG_TILES[key] || UI_SVGS[key] || UI_SVGS.app;
+      return raw.replaceAll("{{u}}", ++_icoUid);
+    }
+    function inlineSvg(key, cls = "ico-inline") {
+      return `<span class="${cls}">${tileSvg(key)}</span>`;
+    }
+
     const SITES = {
-      instagram: { label: "Instagram", icon: "📸" },
-      youtube: { label: "YouTube", icon: "▶️" },
-      tiktok: { label: "TikTok", icon: "🎵" },
-      pinterest: { label: "Pinterest", icon: "📌" },
-      facebook: { label: "Facebook", icon: "📘" },
-      snapchat: { label: "Snapchat", icon: "👻" },
+      instagram: { label: "Instagram", key: "instagram" },
+      youtube: { label: "YouTube", key: "youtube" },
+      tiktok: { label: "TikTok", key: "tiktok" },
+      pinterest: { label: "Pinterest", key: "pinterest" },
+      facebook: { label: "Facebook", key: "facebook" },
+      snapchat: { label: "Snapchat", key: "snapchat" },
     };
 
     let state = {
@@ -869,7 +920,7 @@
       const cur = slides[idx];
       document.getElementById("heroCard").innerHTML = `
         <div class="hero-content">
-          <div class="hero-brand"><span class="logo-pill">⚡</span><span>${esc(botTag)}</span></div>
+          <div class="hero-brand"><span class="logo-pill"><svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" style="display:block"><path d="M13 2 4 14h6.5L9.5 22 20 10h-6.5L13 2z"/></svg></span><span>${esc(botTag)}</span></div>
           <h2>${esc(cur.title)}</h2>
           <p>${esc(cur.desc)}</p>
           <button class="hero-btn" id="heroActionBtn">${esc(cur.cta)}</button>
@@ -897,20 +948,20 @@
 
       const tiles = [
         ...Object.keys(SITES).map(k => ({
-          icon: SITES[k].icon, label: SITES[k].label, num: siteMap[k] || 0, pct: pct(k), tab: "stats",
+          key: SITES[k].key, label: SITES[k].label, num: siteMap[k] || 0, pct: pct(k), tab: "stats",
         })),
-        { icon: "🎧", label: "Shazam", num: mc.recognize || 0, pct: "", tab: "stats" },
-        { icon: "🎼", label: "Qo'shiq (1–10)", num: mc.audio || 0, pct: "", tab: "stats" },
-        { icon: "🔊", label: "Audio", num: mc.extract_audio || 0, pct: "", tab: "stats" },
-        { icon: "🔎", label: "Qidiruv", num: mc.search || 0, pct: "", tab: "stats" },
-        { icon: "📄", label: "Matnlar", num: mc.lyrics || 0, pct: "", tab: "stats" },
-        { icon: "👮", label: "Adminlar", num: st.total_admins, pct: "", tab: "admins" },
+        { key: "shazam", label: "Shazam", num: mc.recognize || 0, pct: "", tab: "stats" },
+        { key: "song", label: "Qo'shiq", num: mc.audio || 0, pct: "", tab: "stats" },
+        { key: "audio", label: "Audio", num: mc.extract_audio || 0, pct: "", tab: "stats" },
+        { key: "search", label: "Qidiruv", num: mc.search || 0, pct: "", tab: "stats" },
+        { key: "lyrics", label: "Matnlar", num: mc.lyrics || 0, pct: "", tab: "stats" },
+        { key: "admins", label: "Adminlar", num: st.total_admins, pct: "", tab: "admins" },
       ];
       document.getElementById("tileGrid").innerHTML = tiles.map(t => `
         <button class="tile" data-tab="${t.tab}">
           <div class="tile-box">
             ${t.pct ? `<span class="tile-pct">${esc(t.pct)}</span>` : ""}
-            <span class="tile-emoji">${t.icon}</span>
+            <span class="tile-ico">${tileSvg(t.key)}</span>
             <span class="tile-num">${esc(t.num)}</span>
           </div>
           <span class="tile-label">${esc(t.label)}</span>
@@ -924,7 +975,7 @@
     function renderPopular(d) {
       const st = d.stats;
       const top = st.by_site[0];
-      const topMeta = top ? (SITES[top[0]] || { label: top[0], icon: "📥" }) : null;
+      const topMeta = top ? (SITES[top[0]] || { label: top[0], key: "app" }) : null;
       const topPct = top && st.total_downloads ? Math.round(top[1] * 100 / st.total_downloads) : 0;
       const langs = st.langs || {};
       const uz = langs.uz || 0, ru = langs.ru || 0, en = langs.en || 0;
@@ -933,7 +984,7 @@
       document.getElementById("popularCards").innerHTML = `
         <div class="mini-card">
           <div class="mini-top">
-            <span class="pill">${topMeta ? topMeta.icon + " #1 Top" : "📥 Top"}</span>
+            <span class="pill" style="display:inline-flex;align-items:center;gap:4px">${topMeta ? inlineSvg(topMeta.key) + " #1 Top" : inlineSvg("download") + " Top"}</span>
             <span class="sub-muted">${top ? topPct + "%" : ""}</span>
           </div>
           <div class="big-num">${top ? esc(top[1]) : 0}</div>
@@ -942,7 +993,7 @@
         </div>
         <div class="mini-card">
           <div class="mini-top">
-            <span class="pill ok">🌐 Tillar</span>
+            <span class="pill ok" style="display:inline-flex;align-items:center;gap:4px">${inlineSvg("globe")} Tillar</span>
             <span class="sub-muted">${st.active_7d} / 7k</span>
           </div>
           <div class="big-num">${st.total_users}</div>
@@ -960,20 +1011,20 @@
       document.getElementById("kpiGrid").innerHTML = `
         <div class="kpi"><div class="label">${esc(L.totalUsers)}</div><div class="val">${st.total_users}</div><div class="delta">+${st.new_24h} (24s)</div></div>
         <div class="kpi"><div class="label">${esc(L.act24)}</div><div class="val">${st.active_24h}</div><div class="delta">${esc(L.act7)}: ${st.active_7d}</div></div>
-        <div class="kpi"><div class="label">📥 Yuklashlar</div><div class="val">${st.total_downloads}</div><div class="delta">24s: ${st.downloads_24h}</div></div>
-        <div class="kpi"><div class="label">🎵 Musiqa</div><div class="val">${Object.values(st.music_counts || {}).reduce((a, b) => a + b, 0)}</div><div class="delta">24s: ${st.music_24h}</div></div>
+        <div class="kpi"><div class="label">${inlineSvg("download")} Yuklashlar</div><div class="val">${st.total_downloads}</div><div class="delta">24s: ${st.downloads_24h}</div></div>
+        <div class="kpi"><div class="label">${inlineSvg("music")} Musiqa</div><div class="val">${Object.values(st.music_counts || {}).reduce((a, b) => a + b, 0)}</div><div class="delta">24s: ${st.music_24h}</div></div>
       `;
 
       const sites = st.by_site.length ? st.by_site : [];
       document.getElementById("platformBars").innerHTML = sites.length
         ? sites.map(([site, cnt]) => {
-            const m = SITES[site] || { label: site, icon: "📱" };
+            const m = SITES[site] || { label: site, key: "app" };
             const pct = st.total_downloads ? Math.round(cnt * 100 / st.total_downloads) : 0;
             const d24 = (st.by_site_24h || {})[site] || 0;
             return `
               <div class="bar-row">
                 <div class="bar-head">
-                  <span>${m.icon} ${esc(m.label)}</span>
+                  <span style="display:inline-flex;align-items:center;gap:6px">${inlineSvg(m.key)} ${esc(m.label)}</span>
                   <span><b>${cnt}</b> (${pct}% · 24s: ${d24})</span>
                 </div>
                 <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
@@ -983,16 +1034,16 @@
 
       const mc = st.music_counts || {};
       const musicItems = [
-        ["🎧 Ovoz/videodan topish", mc.recognize || 0],
-        ["🎼 Qo'shiq yuklash (1–10)", mc.audio || 0],
-        ["🔊 Videodan audio", mc.extract_audio || 0],
-        ["🔎 Matndan qidiruv", mc.search || 0],
-        ["📄 Qo'shiq matni", mc.lyrics || 0],
+        ["shazam", "Ovoz/videodan topish", mc.recognize || 0],
+        ["song", "Qo'shiq yuklash (1–10)", mc.audio || 0],
+        ["audio", "Videodan audio", mc.extract_audio || 0],
+        ["search", "Matndan qidiruv", mc.search || 0],
+        ["lyrics", "Qo'shiq matni", mc.lyrics || 0],
       ];
-      const maxM = Math.max(1, ...musicItems.map(i => i[1]));
-      document.getElementById("musicBreakdown").innerHTML = musicItems.map(([lbl, cnt]) => `
+      const maxM = Math.max(1, ...musicItems.map(i => i[2]));
+      document.getElementById("musicBreakdown").innerHTML = musicItems.map(([key, lbl, cnt]) => `
         <div class="bar-row">
-          <div class="bar-head"><span>${esc(lbl)}</span><b>${cnt}</b></div>
+          <div class="bar-head"><span style="display:inline-flex;align-items:center;gap:6px">${inlineSvg(key)} ${esc(lbl)}</span><b>${cnt}</b></div>
           <div class="bar-track"><div class="bar-fill" style="width:${Math.round(cnt * 100 / maxM)}%"></div></div>
         </div>
       `).join("");
@@ -1021,10 +1072,10 @@
         ? daily.map(r => `
             <div class="row-item">
               <div class="row-meta">
-                <div class="row-title">📅 ${esc(r.date)}</div>
-                <div class="row-sub">👥 Faol: ${r.active} · ✨ Yangi: +${r.new}</div>
+                <div class="row-title" style="display:flex;align-items:center;gap:5px">${inlineSvg("cal")} ${esc(r.date)}</div>
+                <div class="row-sub" style="display:flex;align-items:center;gap:4px">${inlineSvg("users")} Faol: ${r.active} · ${inlineSvg("spark")} Yangi: +${r.new}</div>
               </div>
-              <span class="pill">📥 ${r.downloads} · 🎵 ${r.music}</span>
+              <span class="pill" style="display:inline-flex;align-items:center;gap:4px">${inlineSvg("download")} ${r.downloads} · ${inlineSvg("music")} ${r.music}</span>
             </div>`).join("")
         : `<p class="sub-muted">${esc(L.noData)}</p>`;
     }
@@ -1035,7 +1086,7 @@
       document.getElementById("ownerList").innerHTML = d.admins.owners.map(uid => `
         <div class="row-item">
           <div class="row-meta">
-            <div class="row-title">👑 <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
+            <div class="row-title" style="display:flex;align-items:center;gap:6px">${inlineSvg("crown")} <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
             <div class="row-sub">Super-admin</div>
           </div>
           <span class="pill">Himoyalangan</span>
@@ -1046,7 +1097,7 @@
         ? d.admins.extras.map(uid => `
             <div class="row-item">
               <div class="row-meta">
-                <div class="row-title">👮 <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
+                <div class="row-title" style="display:flex;align-items:center;gap:6px">${inlineSvg("shield")} <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
                 <div class="row-sub">Admin</div>
               </div>
               ${isOwner ? `<button class="btn-danger" data-del="${esc(uid)}">${esc(L.remove)}</button>` : ""}
@@ -1119,24 +1170,24 @@
       for (const [k, cnt] of d.stats.by_site) {
         const label = (SITES[k] && SITES[k].label) || k;
         if (label.toLowerCase().includes(q) || k.includes(q)) {
-          hits.push({ title: `${(SITES[k] || { icon: "📱" }).icon} ${label}`, sub: `${cnt} ta yuklash`, tab: "stats" });
+          hits.push({ iconKey: (SITES[k] || { key: "app" }).key, title: label, sub: `${cnt} ta yuklash`, tab: "stats" });
         }
       }
       for (const u of d.recent_users) {
         if (String(u.id).includes(q)) {
-          hits.push({ title: `👤 User ${u.id}`, sub: `Til: ${u.lang || "—"}`, tab: "stats" });
+          hits.push({ iconKey: "users", title: `User ${u.id}`, sub: `Til: ${u.lang || "—"}`, tab: "stats" });
         }
       }
       for (const l of d.logs.slice(0, 20)) {
         if (l.message.toLowerCase().includes(q)) {
-          hits.push({ title: `[${l.level}] ${l.time.slice(11)}`, sub: l.message.slice(0, 90), tab: "system" });
+          hits.push({ iconKey: "log", title: `[${l.level}] ${l.time.slice(11)}`, sub: l.message.slice(0, 90), tab: "system" });
         }
       }
       document.getElementById("searchResultsBody").innerHTML = hits.length
         ? hits.slice(0, 8).map(h => `
             <div class="row-item" style="cursor:pointer" data-go="${h.tab}">
               <div class="row-meta">
-                <div class="row-title">${esc(h.title)}</div>
+                <div class="row-title" style="display:flex;align-items:center;gap:6px">${inlineSvg(h.iconKey)} ${esc(h.title)}</div>
                 <div class="row-sub">${esc(h.sub)}</div>
               </div>
               <span class="sec-link">&gt;</span>
@@ -1164,14 +1215,14 @@
       });
 
       const metrics = [
-        ["active", "👥 Faol"],
-        ["new", "✨ +Yangi"],
-        ["downloads", "📥 Yuklash"],
-        ["music", "🎵 Musiqa"],
+        ["active", `${inlineSvg("users")} Faol`],
+        ["new", `${inlineSvg("spark")} +Yangi`],
+        ["downloads", `${inlineSvg("download")} Yuklash`],
+        ["music", `${inlineSvg("music")} Musiqa`],
       ];
       document.getElementById("dailyMetricChips").innerHTML = `<div style="display:flex;gap:5px;flex-wrap:wrap">${
         metrics.map(([k, lbl]) => `
-          <button class="chip ${state.dailyMetric === k ? "active" : ""}" data-dm="${k}">${lbl}</button>
+          <button class="chip ${state.dailyMetric === k ? "active" : ""}" data-dm="${k}" style="display:inline-flex;align-items:center;gap:4px">${lbl}</button>
         `).join("")
       }</div>`;
       document.querySelectorAll("[data-dm]").forEach(b => {
@@ -1197,8 +1248,8 @@
       const cur = slice[state.dailySel];
       const dayTitle = state.dailySel === slice.length - 1 ? `Bugun (${cur.label})` : cur.date;
       document.getElementById("dailyDetail").innerHTML = `
-        <span>📅 <b>${esc(dayTitle)}</b></span>
-        <span>👥 ${cur.active} · ✨ +${cur.new} · 📥 ${cur.downloads} · 🎵 ${cur.music}</span>
+        <span style="display:inline-flex;align-items:center;gap:5px">${inlineSvg("cal")} <b>${esc(dayTitle)}</b></span>
+        <span style="display:inline-flex;align-items:center;gap:5px">${inlineSvg("users")} ${cur.active} · ${inlineSvg("spark")} +${cur.new} · ${inlineSvg("download")} ${cur.downloads} · ${inlineSvg("music")} ${cur.music}</span>
       `;
 
       const uname = d.bot.username;
@@ -1207,7 +1258,7 @@
         document.getElementById("shareInvite").innerHTML = `
           <div class="share-row">
             <div style="min-width:0">
-              <div style="font-size:12px;font-weight:700">📣 User ko'paytirish</div>
+              <div style="font-size:12px;font-weight:700;display:flex;align-items:center;gap:5px">${inlineSvg("share")} User ko'paytirish</div>
               <div class="sub-muted" style="overflow:hidden;text-overflow:ellipsis">${esc(link)}</div>
             </div>
             <button class="btn-primary" id="copyBotBtn" style="padding:8px 12px;font-size:12px">Ulashish</button>
