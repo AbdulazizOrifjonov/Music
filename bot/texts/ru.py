@@ -147,10 +147,11 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Запустить бота",
     "cmd_help": "Помощь",
     "cmd_settings": "Сменить язык",
-    "cmd_admin": "Админ-панель",
+    "cmd_admin": "Дашборд (статистика)",
     # --- админ-панель ---
     "adm_btn_open": "🛡 Админ-панель",
-    "adm_btn_miniapp": "📱 Мини-приложение",
+    "adm_btn_miniapp": "📊 Dashboard",
+    "adm_dash_card": "📊 <b>Dashboard</b>\n\nСуточная статистика, аналитика, админы и состояние системы внутри Mini App.",
     "adm_title": "🛡 <b>Админ-панель — Статистика</b>",
     "adm_users": (
         "👥 <b>Пользователи</b>\n"

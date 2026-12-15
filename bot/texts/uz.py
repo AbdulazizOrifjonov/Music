@@ -147,10 +147,11 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Botni boshlash",
     "cmd_help": "Yordam",
     "cmd_settings": "Tilni o'zgartirish",
-    "cmd_admin": "Admin panel",
+    "cmd_admin": "Dashboard (statistika)",
     # --- admin panel ---
     "adm_btn_open": "🛡 Admin panel",
-    "adm_btn_miniapp": "📱 Mini App",
+    "adm_btn_miniapp": "📊 Dashboard",
+    "adm_dash_card": "📊 <b>Dashboard</b>\n\nKunlik foydalanuvchilar, statistika, adminlar va tizim holati Mini App ichida.",
     "adm_title": "🛡 <b>Admin panel — Statistika</b>",
     "adm_users": (
         "👥 <b>Foydalanuvchilar</b>\n"

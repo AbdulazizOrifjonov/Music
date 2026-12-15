@@ -9,7 +9,8 @@ import time
 from urllib.parse import urlencode
 
 from aiogram import Dispatcher
-from aiogram.methods import SendMessage
+from aiogram.methods import SendMessage, SetChatMenuButton
+from aiogram.types import ReplyKeyboardMarkup
 from aiohttp.test_utils import TestClient, TestServer
 
 from bot.handlers.common import miniapp_url
@@ -79,6 +80,10 @@ async def test_miniapp_api_auth_stats_logs_and_admin_management(tg, db, tmp_path
         assert data["admins"]["owners"] == [1594150529, 7307638835]
         assert data["stats"]["by_site"] == [["instagram", 1]]
         assert data["stats"]["music_counts"] == {"audio": 1}
+        assert len(data["daily"]) == 14
+        assert data["daily"][-1]["active"] >= 1
+        assert data["daily"][-1]["downloads"] == 1
+        assert data["daily"][-1]["music"] == 1
         assert len(data["recent_users"]) == 1
         assert all(TOKEN not in entry["message"] for entry in data["logs"])
         assert any("[HIDDEN]" in entry["message"] for entry in data["logs"])
@@ -115,14 +120,24 @@ async def test_miniapp_url_and_webapp_buttons(tg, monkeypatch):
     tg.settings.admin_id = USER_ID
     await choose(tg, "uz")
     shortcut = next(c for c in reversed(tg.calls) if isinstance(c, SendMessage))
+    assert isinstance(shortcut.reply_markup, ReplyKeyboardMarkup)
+    assert shortcut.reply_markup.keyboard[0][0].text == "📊 Dashboard"
+    assert shortcut.reply_markup.keyboard[0][0].web_app.url == "https://musicfinder.onrender.com/miniapp"
     assert any(
-        b.web_app and b.web_app.url == "https://musicfinder.onrender.com/miniapp"
-        for row in shortcut.reply_markup.inline_keyboard for b in row
+        isinstance(c, SetChatMenuButton)
+        and getattr(c.menu_button, "web_app", None) is not None
+        and c.menu_button.web_app.url == "https://musicfinder.onrender.com/miniapp"
+        for c in tg.calls
     )
 
     await tg.send("/admin")
     [panel] = [c for c in tg.calls if isinstance(c, SendMessage)]
+    assert isinstance(panel.reply_markup, ReplyKeyboardMarkup)
+    assert panel.reply_markup.keyboard[0][0].web_app.url == "https://musicfinder.onrender.com/miniapp"
+
+    await tg.send("/settings")
+    [st] = [c for c in tg.calls if isinstance(c, SendMessage)]
     assert any(
         b.web_app and b.web_app.url == "https://musicfinder.onrender.com/miniapp"
-        for row in panel.reply_markup.inline_keyboard for b in row
+        for row in st.reply_markup.inline_keyboard for b in row
     )

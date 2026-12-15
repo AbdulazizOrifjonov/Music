@@ -15,7 +15,7 @@ from aiogram.types import CallbackQuery, LinkPreviewOptions, Message, MessageOri
 from bot.config import Settings
 from bot.db import AdminStats, Database, UserRecord
 from bot.handlers.common import clear_admin_commands, miniapp_url, sync_admin_commands
-from bot.keyboards import AdminCb, admin_add_kb, admin_list_kb, admin_panel_kb
+from bot.keyboards import AdminCb, admin_add_kb, admin_list_kb, admin_panel_kb, admin_reply_kb
 from bot.texts import t
 
 logger = logging.getLogger(__name__)
@@ -110,16 +110,21 @@ def _extract_target_id(message: Message) -> int | None:
 
 @router.message(Command("admin"))
 async def cmd_admin(
-    message: Message, user: UserRecord, lang: str | None, db: Database, settings: Settings, state: FSMContext,
+    message: Message, user: UserRecord, lang: str | None, db: Database, settings: Settings, bot: Bot,
+    state: FSMContext,
 ) -> None:
     if not await db.is_admin(user.id, settings.owner_ids):
         await message.answer(t(lang, "unknown"))
         return
     await state.clear()
+    await sync_admin_commands(bot, user.id, lang)
+    if miniapp := miniapp_url():
+        await message.answer(t(lang, "adm_dash_card"), reply_markup=admin_reply_kb(lang, miniapp))
+        return
     stats = await db.get_stats()
     await message.answer(
         _format_stats(stats, lang, settings.owner_ids),
-        reply_markup=admin_panel_kb(lang, _is_owner(user.id, settings), miniapp_url()),
+        reply_markup=admin_panel_kb(lang, _is_owner(user.id, settings)),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
@@ -144,8 +149,12 @@ async def on_admin_id_input(
         target_user = await db.get_user(target_id)
         target_lang = target_user.lang if target_user else None
         await sync_admin_commands(bot, target_id, target_lang)
+        mini = miniapp_url()
         with suppress(TelegramAPIError):
-            await bot.send_message(target_id, t(target_lang, "adm_granted"))
+            await bot.send_message(
+                target_id, t(target_lang, "adm_granted"),
+                reply_markup=admin_reply_kb(target_lang, mini) if mini else None,
+            )
     else:
         notice = t(lang, "adm_exists", user=_user_link(target_id))
 

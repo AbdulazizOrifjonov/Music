@@ -4,7 +4,9 @@ from __future__ import annotations
 
 
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove, WebAppInfo
+from aiogram.types import (
+    InlineKeyboardButton, InlineKeyboardMarkup, KeyboardButton, ReplyKeyboardMarkup, ReplyKeyboardRemove, WebAppInfo,
+)
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.services.links import google_search_url, youtube_search_url
@@ -144,17 +146,28 @@ def settings_kb(lang: str | None, is_admin: bool = False, miniapp: str | None = 
     if is_admin:
         if miniapp:
             kb.button(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))
-        kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
+        else:
+            kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
     kb.button(text=t(lang, "btn_back"), callback_data=NavCb(action="close"))
     kb.adjust(1)
     return kb.as_markup()
+
+
+def admin_reply_kb(lang: str | None, miniapp: str) -> ReplyKeyboardMarkup:
+    """Adminlar uchun chat pastida doimiy Dashboard tugmasi va klaviatura ikonkasi."""
+    return ReplyKeyboardMarkup(
+        keyboard=[[KeyboardButton(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))]],
+        resize_keyboard=True,
+        is_persistent=False,
+    )
 
 
 def admin_shortcut_kb(lang: str | None, miniapp: str | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     if miniapp:
         kb.button(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))
-    kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
+    else:
+        kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
     kb.adjust(1)
     return kb.as_markup()
 

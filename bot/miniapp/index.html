@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-  <title>MusicFinder Admin</title>
+  <title>MusicFinder Dashboard</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <style>
     :root {
@@ -277,6 +277,41 @@
     .kpi .val { font-size: 22px; font-weight: 800; margin: 4px 0 2px; }
     .kpi .delta { font-size: 11px; color: var(--accent-deep); font-weight: 700; }
 
+    /* Kunlik grafik (Daily bar chart) */
+    .chart-controls { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chart-bars {
+      display: flex; align-items: flex-end; gap: 5px;
+      height: 118px; padding: 18px 4px 2px; border-bottom: 1px solid var(--line);
+    }
+    .chart-col {
+      flex: 1; min-width: 0; height: 100%;
+      display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+      cursor: pointer; border: 0; background: transparent; padding: 0;
+    }
+    .chart-num { font-size: 9.5px; font-weight: 700; color: var(--muted); margin-bottom: 3px; }
+    .chart-col.sel .chart-num { color: var(--accent-deep); }
+    .chart-bar {
+      width: 100%; max-width: 24px; min-height: 4px; border-radius: 7px 7px 3px 3px;
+      background: linear-gradient(180deg, #fb923c, #fde0c8);
+      transition: height 0.3s ease, background 0.2s ease;
+    }
+    .chart-col.sel .chart-bar {
+      background: linear-gradient(180deg, #ea580c, #f97316);
+      box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+    }
+    .chart-lbl { margin-top: 5px; font-size: 9.5px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .chart-col.sel .chart-lbl { color: var(--text); font-weight: 800; }
+    .chart-detail {
+      margin-top: 10px; padding: 9px 11px; border-radius: 12px;
+      background: var(--accent-tint); border: 1px solid #f7e4d6;
+      font-size: 12px; font-weight: 600; display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    }
+    .share-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--accent-tint); border: 1px solid #f7e4d6;
+      border-radius: 14px; padding: 10px 12px; margin-top: 10px;
+    }
+
     /* Admin list & form */
     .row-item {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
@@ -406,6 +441,17 @@
 
         <div class="card">
           <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">📅</span><span id="lblDaily">Kunlik foydalanish</span></div>
+            <div id="dailyWindow" style="display:flex;gap:4px"></div>
+          </div>
+          <div id="dailyMetricChips" class="chart-controls"></div>
+          <div id="dailyChart" class="chart-bars"></div>
+          <div id="dailyDetail" class="chart-detail"></div>
+          <div id="shareInvite"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
             <div class="sec-title"><span class="sec-icon">☷</span><span id="lblCats">Ilovalar va funksiyalar</span></div>
             <button class="sec-link" id="btnAllStats">Hammasi &gt;</button>
           </div>
@@ -448,6 +494,13 @@
           </div>
           <div id="langBreakdown" style="margin-bottom:12px"></div>
           <div id="recentUsersList"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">📆</span><span id="lblDailyTable">Kunlik jadval (14 kun)</span></div>
+          </div>
+          <div id="dailyTableBody"></div>
         </div>
       </section>
 
@@ -661,6 +714,9 @@
       lang: "uz",
       tab: "home",
       heroIdx: 0,
+      dailyDays: 7,
+      dailyMetric: "active",
+      dailySel: -1,
       logFilter: "ALL",
       query: "",
       data: null,
@@ -780,14 +836,16 @@
     function renderHero(d) {
       const L = I18N[state.lang];
       const st = d.stats;
+      const daily = d.daily || [];
+      const todayRow = daily.length ? daily[daily.length - 1] : { active: st.active_24h, new: st.new_24h, downloads: st.downloads_24h };
       const botTag = d.bot.username ? "@" + d.bot.username : "MusicFinder";
       const slides = [
         {
-          title: "Admin Statistika",
-          desc: `Jami ${st.total_users} ta foydalanuvchi · Oxirgi 24 soatda +${st.new_24h} yangi, ${st.downloads_24h} ta yuklash`,
+          title: "Dashboard — Bugun",
+          desc: `Bugun: ${todayRow.active} ta faol · +${todayRow.new} yangi · ${todayRow.downloads} yuklash (Jami: ${st.total_users})`,
           cta: L.refresh,
-          big: st.total_users,
-          sub: L.totalUsers,
+          big: todayRow.active,
+          sub: "Bugun faol",
           action: () => loadData(true),
         },
         {
@@ -957,6 +1015,18 @@
               <span class="sub-muted">${esc(formatAgo(u.last_seen))}</span>
             </div>`).join("")
         : `<p class="sub-muted">${esc(L.noData)}</p>`;
+
+      const daily = (d.daily || []).slice().reverse();
+      document.getElementById("dailyTableBody").innerHTML = daily.length
+        ? daily.map(r => `
+            <div class="row-item">
+              <div class="row-meta">
+                <div class="row-title">📅 ${esc(r.date)}</div>
+                <div class="row-sub">👥 Faol: ${r.active} · ✨ Yangi: +${r.new}</div>
+              </div>
+              <span class="pill">📥 ${r.downloads} · 🎵 ${r.music}</span>
+            </div>`).join("")
+        : `<p class="sub-muted">${esc(L.noData)}</p>`;
     }
 
     function renderAdmins(d) {
@@ -1078,11 +1148,90 @@
       });
     }
 
+    function renderDaily(d) {
+      const all = d.daily || [];
+      const slice = all.slice(-state.dailyDays);
+      if (!slice.length) return;
+      if (state.dailySel < 0 || state.dailySel >= slice.length) {
+        state.dailySel = slice.length - 1;
+      }
+
+      document.getElementById("dailyWindow").innerHTML = [7, 14].map(n => `
+        <button class="chip ${state.dailyDays === n ? "active" : ""}" data-dw="${n}">${n} kun</button>
+      `).join("");
+      document.querySelectorAll("[data-dw]").forEach(b => {
+        b.onclick = () => { state.dailyDays = Number(b.dataset.dw); state.dailySel = -1; haptic(); renderDaily(state.data); };
+      });
+
+      const metrics = [
+        ["active", "👥 Faol"],
+        ["new", "✨ +Yangi"],
+        ["downloads", "📥 Yuklash"],
+        ["music", "🎵 Musiqa"],
+      ];
+      document.getElementById("dailyMetricChips").innerHTML = `<div style="display:flex;gap:5px;flex-wrap:wrap">${
+        metrics.map(([k, lbl]) => `
+          <button class="chip ${state.dailyMetric === k ? "active" : ""}" data-dm="${k}">${lbl}</button>
+        `).join("")
+      }</div>`;
+      document.querySelectorAll("[data-dm]").forEach(b => {
+        b.onclick = () => { state.dailyMetric = b.dataset.dm; haptic(); renderDaily(state.data); };
+      });
+
+      const maxVal = Math.max(1, ...slice.map(r => r[state.dailyMetric] || 0));
+      document.getElementById("dailyChart").innerHTML = slice.map((r, i) => {
+        const val = r[state.dailyMetric] || 0;
+        const pct = Math.max(6, Math.round(val * 100 / maxVal));
+        const lbl = i === slice.length - 1 ? "Bugun" : r.label;
+        return `
+          <button class="chart-col ${i === state.dailySel ? "sel" : ""}" data-ds="${i}">
+            <span class="chart-num">${val}</span>
+            <div class="chart-bar" style="height:${val ? pct : 4}%"></div>
+            <span class="chart-lbl">${esc(lbl)}</span>
+          </button>`;
+      }).join("");
+      document.querySelectorAll("[data-ds]").forEach(b => {
+        b.onclick = () => { state.dailySel = Number(b.dataset.ds); haptic(); renderDaily(state.data); };
+      });
+
+      const cur = slice[state.dailySel];
+      const dayTitle = state.dailySel === slice.length - 1 ? `Bugun (${cur.label})` : cur.date;
+      document.getElementById("dailyDetail").innerHTML = `
+        <span>📅 <b>${esc(dayTitle)}</b></span>
+        <span>👥 ${cur.active} · ✨ +${cur.new} · 📥 ${cur.downloads} · 🎵 ${cur.music}</span>
+      `;
+
+      const uname = d.bot.username;
+      if (uname) {
+        const link = `https://t.me/${uname}`;
+        document.getElementById("shareInvite").innerHTML = `
+          <div class="share-row">
+            <div style="min-width:0">
+              <div style="font-size:12px;font-weight:700">📣 User ko'paytirish</div>
+              <div class="sub-muted" style="overflow:hidden;text-overflow:ellipsis">${esc(link)}</div>
+            </div>
+            <button class="btn-primary" id="copyBotBtn" style="padding:8px 12px;font-size:12px">Ulashish</button>
+          </div>`;
+        document.getElementById("copyBotBtn").onclick = () => {
+          haptic();
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(link).catch(() => {});
+          }
+          if (tg && tg.openTelegramLink) {
+            tg.openTelegramLink(`https://t.me/share/url?url=${encodeURIComponent(link)}`);
+          } else {
+            showToast("Link nusxalandi: " + link);
+          }
+        };
+      }
+    }
+
     function renderAll() {
       if (!state.data) return;
       applyLabels();
       renderStories(state.data);
       renderHero(state.data);
+      renderDaily(state.data);
       renderTiles(state.data);
       renderPopular(state.data);
       renderStats(state.data);

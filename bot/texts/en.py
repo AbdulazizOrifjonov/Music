@@ -150,10 +150,11 @@ TEXTS: dict[str, str] = {
     "cmd_start": "Start bot",
     "cmd_help": "Help",
     "cmd_settings": "Change language",
-    "cmd_admin": "Admin panel",
+    "cmd_admin": "Dashboard (stats)",
     # --- admin panel ---
     "adm_btn_open": "🛡 Admin panel",
-    "adm_btn_miniapp": "📱 Mini App",
+    "adm_btn_miniapp": "📊 Dashboard",
+    "adm_dash_card": "📊 <b>Dashboard</b>\n\nDaily users, statistics, admins, and system health inside the Mini App.",
     "adm_title": "🛡 <b>Admin Panel — Statistics</b>",
     "adm_users": (
         "👥 <b>Users</b>\n"

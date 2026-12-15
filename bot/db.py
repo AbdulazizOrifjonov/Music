@@ -6,6 +6,7 @@ import json
 import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +98,18 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX usage_events_time ON usage_events (created_at);
     CREATE INDEX usage_events_kind_site ON usage_events (kind, site);
+    """,
+    # 9-qadam: kunlik foydalanuvchilar faolligi (DAU / kunlik o'sish grafigi uchun).
+    """
+    CREATE TABLE daily_activity (
+        user_id INTEGER NOT NULL,
+        day     TEXT    NOT NULL,
+        PRIMARY KEY (user_id, day)
+    );
+    CREATE INDEX daily_activity_day ON daily_activity (day);
+    INSERT OR IGNORE INTO daily_activity (user_id, day)
+    SELECT id, date(last_seen, 'unixepoch', '+5 hours')
+    FROM users WHERE last_seen > 0;
     """,
 ]
 
@@ -193,7 +206,12 @@ class Database:
         await self.conn.commit()
 
     async def touch_user(self, user_id: int, ts: float | None = None) -> None:
-        await self.conn.execute("UPDATE users SET last_seen = ? WHERE id = ?", (self._clock() if ts is None else ts, user_id))
+        now = self._clock() if ts is None else ts
+        await self.conn.execute("UPDATE users SET last_seen = ? WHERE id = ?", (now, user_id))
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO daily_activity (user_id, day) VALUES (?, date(?, 'unixepoch', '+5 hours'))",
+            (user_id, now),
+        )
         await self.conn.commit()
 
     # --- adminlar ---
@@ -227,11 +245,65 @@ class Database:
     # --- statistika ---
 
     async def log_event(self, user_id: int, kind: str, site: str | None = None) -> None:
+        now = self._clock()
         await self.conn.execute(
             "INSERT INTO usage_events (user_id, kind, site, created_at) VALUES (?, ?, ?, ?)",
-            (user_id, kind, site, self._clock()),
+            (user_id, kind, site, now),
+        )
+        await self.conn.execute(
+            "INSERT OR IGNORE INTO daily_activity (user_id, day) VALUES (?, date(?, 'unixepoch', '+5 hours'))",
+            (user_id, now),
         )
         await self.conn.commit()
+
+    async def daily_stats(self, days: int = 14) -> list[dict[str, Any]]:
+        """Oxirgi N kunlik faol, yangi foydalanuvchilar va yuklash/musiqa ko'rsatkichlari (UTC+5)."""
+        tz = timezone(timedelta(hours=5))
+        today = datetime.fromtimestamp(self._clock(), tz=tz).date()
+        count = max(1, days)
+        start_day = today - timedelta(days=count - 1)
+        start_iso = start_day.isoformat()
+        start_ts = datetime.combine(start_day, datetime.min.time(), tzinfo=tz).timestamp()
+
+        async with self.conn.execute(
+            "SELECT date(created_at, '+5 hours') AS day, COUNT(*) AS c "
+            "FROM users WHERE date(created_at, '+5 hours') >= ? GROUP BY day",
+            (start_iso,),
+        ) as cur:
+            new_by_day = {str(r["day"]): int(r["c"]) for r in await cur.fetchall()}
+
+        async with self.conn.execute(
+            "SELECT day, COUNT(*) AS c FROM daily_activity WHERE day >= ? GROUP BY day",
+            (start_iso,),
+        ) as cur:
+            active_by_day = {str(r["day"]): int(r["c"]) for r in await cur.fetchall()}
+
+        async with self.conn.execute(
+            "SELECT date(created_at, 'unixepoch', '+5 hours') AS day, "
+            "SUM(CASE WHEN kind = 'download' THEN 1 ELSE 0 END) AS dl, "
+            "SUM(CASE WHEN kind != 'download' THEN 1 ELSE 0 END) AS mus "
+            "FROM usage_events WHERE created_at >= ? GROUP BY day",
+            (start_ts,),
+        ) as cur:
+            events_by_day = {
+                str(r["day"]): (int(r["dl"] or 0), int(r["mus"] or 0))
+                for r in await cur.fetchall()
+            }
+
+        rows: list[dict[str, Any]] = []
+        for offset in range(count):
+            d = start_day + timedelta(days=offset)
+            iso = d.isoformat()
+            dl, mus = events_by_day.get(iso, (0, 0))
+            rows.append({
+                "date": iso,
+                "label": d.strftime("%d.%m"),
+                "active": active_by_day.get(iso, 0),
+                "new": new_by_day.get(iso, 0),
+                "downloads": dl,
+                "music": mus,
+            })
+        return rows
 
     async def get_stats(self) -> AdminStats:
         now = self._clock()

@@ -22,7 +22,8 @@ from aiohttp import web
 
 from bot.config import Settings
 from bot.db import Database
-from bot.handlers.common import clear_admin_commands, sync_admin_commands
+from bot.handlers.common import clear_admin_commands, miniapp_url, sync_admin_commands
+from bot.keyboards import admin_reply_kb
 from bot.services.downloader import Downloader
 from bot.texts import t
 
@@ -150,6 +151,7 @@ async def _dashboard_payload(
         },
         "bot": {"username": bot_username},
         "stats": stats,
+        "daily": await db.daily_stats(14),
         "admins": {"owners": owners, "extras": extras},
         "recent_users": await db.recent_users(15),
         "system": {
@@ -232,8 +234,12 @@ def register_miniapp_routes(
         target_user = await db.get_user(target_id)
         target_lang = target_user.lang if target_user else None
         await sync_admin_commands(bot, target_id, target_lang)
+        mini = miniapp_url()
         with suppress(TelegramAPIError):
-            await bot.send_message(target_id, t(target_lang, "adm_granted"))
+            await bot.send_message(
+                target_id, t(target_lang, "adm_granted"),
+                reply_markup=admin_reply_kb(target_lang, mini) if mini else None,
+            )
         payload = await _dashboard_payload(viewer, settings, db, bot, downloader)
         payload["notice"] = f"added:{target_id}"
         return web.json_response(payload)

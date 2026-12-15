@@ -10,7 +10,9 @@ from contextlib import suppress
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import BotCommand, BotCommandScopeChat, CallbackQuery, Message
+from aiogram.types import (
+    BotCommand, BotCommandScopeChat, CallbackQuery, MenuButtonDefault, MenuButtonWebApp, Message, WebAppInfo,
+)
 
 from bot.db import Database
 from bot.keyboards import NavCb
@@ -116,16 +118,24 @@ def public_commands(lang: str | None) -> list[BotCommand]:
 
 
 async def sync_admin_commands(bot: Bot, user_id: int, lang: str | None = None) -> None:
-    """Adminning shaxsiy chat menyusiga (/ tugmasiga) /admin buyrug'ini qo'shadi."""
+    """Adminning shaxsiy chat menyusiga /admin va Dashboard WebApp tugmasini o'rnatadi."""
     commands = [*public_commands(lang), BotCommand(command="admin", description=t(lang, "cmd_admin"))]
     with suppress(TelegramAPIError):
         await bot.set_my_commands(commands, scope=BotCommandScopeChat(chat_id=user_id))
+    if miniapp := miniapp_url():
+        with suppress(TelegramAPIError):
+            await bot.set_chat_menu_button(
+                chat_id=user_id,
+                menu_button=MenuButtonWebApp(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp)),
+            )
 
 
 async def clear_admin_commands(bot: Bot, user_id: int) -> None:
-    """Adminlikdan olinganda shaxsiy menyudagi /admin buyrug'ini olib tashlaydi."""
+    """Adminlikdan olinganda shaxsiy menyudagi /admin va Dashboard tugmasini olib tashlaydi."""
     with suppress(TelegramAPIError):
         await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=user_id))
+    with suppress(TelegramAPIError):
+        await bot.set_chat_menu_button(chat_id=user_id, menu_button=MenuButtonDefault())
 
 
 def miniapp_url(env: Mapping[str, str] | None = None) -> str | None:
