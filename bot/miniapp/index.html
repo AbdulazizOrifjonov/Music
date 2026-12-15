@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+  <title>MusicFinder Admin</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --accent: #ef631d;
+      --accent-deep: #d94e0a;
+      --accent-soft: #fff2e8;
+      --accent-tint: #fff8f3;
+      --peach-top: #ef6723;
+      --peach-mid: #f79d66;
+      --bg: #f6f7fa;
+      --card: #ffffff;
+      --text: #18181b;
+      --muted: #71717a;
+      --line: #eceef2;
+      --ok: #16a34a;
+      --ok-bg: #ecfdf5;
+      --warn: #d97706;
+      --warn-bg: #fffbeb;
+      --err: #dc2626;
+      --err-bg: #fef2f2;
+      --shadow: 0 6px 20px rgba(24, 24, 27, 0.05);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg); color: var(--text);
+      overflow-x: hidden;
+    }
+    body { padding-bottom: calc(82px + var(--safe-bottom)); }
+    button, input { font: inherit; }
+
+    /* Top sunset gradient backdrop (Dona style) */
+    .top-backdrop {
+      background: linear-gradient(180deg, var(--peach-top) 0%, var(--peach-mid) 58%, #fde8d6 86%, var(--bg) 100%);
+      padding: 12px 14px 8px;
+    }
+
+    /* Sticky Search + Action pills */
+    .top-bar {
+      display: flex; align-items: center; gap: 8px;
+      position: sticky; top: 8px; z-index: 30;
+    }
+    .search-pill {
+      flex: 1; min-width: 0;
+      display: flex; align-items: center; gap: 8px;
+      height: 42px; padding: 0 12px;
+      background: #fff; border-radius: 999px;
+      box-shadow: 0 4px 16px rgba(145, 53, 8, 0.14);
+    }
+    .search-pill svg { flex: none; color: #71717a; }
+    .search-pill input {
+      border: 0; outline: 0; width: 100%; min-width: 0;
+      background: transparent; font-size: 13.5px; color: var(--text);
+    }
+    .search-pill input::placeholder { color: #9ca3af; }
+    .clear-btn {
+      border: 0; background: #f3f4f6; color: #52525b;
+      width: 22px; height: 22px; border-radius: 999px;
+      display: none; align-items: center; justify-content: center;
+      font-size: 13px; cursor: pointer; flex: none;
+    }
+    .clear-btn.show { display: inline-flex; }
+
+    .circle-btn {
+      flex: none; width: 40px; height: 40px; border-radius: 999px;
+      border: 0; background: rgba(255, 255, 255, 0.96);
+      display: inline-flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 14px rgba(145, 53, 8, 0.14);
+      cursor: pointer; position: relative; font-size: 17px; color: var(--text);
+      transition: transform 0.14s ease;
+    }
+    .circle-btn:active { transform: scale(0.93); }
+    .circle-btn.spinning svg { animation: spin 0.75s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .dot-badge {
+      position: absolute; top: -2px; right: -2px;
+      min-width: 17px; height: 17px; padding: 0 4px;
+      border-radius: 999px; background: #dc2626; color: #fff;
+      font-size: 10px; font-weight: 700; display: none;
+      align-items: center; justify-content: center; border: 2px solid #fff;
+    }
+    .dot-badge.show { display: inline-flex; }
+
+    /* Story rings row */
+    .stories {
+      display: flex; gap: 12px; overflow-x: auto; padding: 14px 2px 6px;
+      scrollbar-width: none;
+    }
+    .stories::-webkit-scrollbar { display: none; }
+    .story {
+      flex: none; width: 68px; text-align: center; cursor: pointer;
+    }
+    .story-ring {
+      width: 62px; height: 62px; margin: 0 auto;
+      border-radius: 999px; padding: 2.5px;
+      background: linear-gradient(135deg, #f97316, #ea580c, #fb923c);
+      position: relative; box-shadow: 0 4px 12px rgba(234, 88, 12, 0.18);
+    }
+    .story-ring.ok { background: linear-gradient(135deg, #22c55e, #16a34a); }
+    .story-ring.warn { background: linear-gradient(135deg, #f59e0b, #ef4444); }
+    .story-inner {
+      width: 100%; height: 100%; border-radius: 999px;
+      background: #fff; border: 2px solid #fff;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 15px; color: var(--text);
+    }
+    .story-inner small { font-size: 10px; font-weight: 600; color: var(--muted); }
+    .story-tag {
+      display: inline-block; margin-top: -9px; position: relative; z-index: 2;
+      padding: 1px 7px; border-radius: 999px;
+      background: #ef4444; color: #fff;
+      font-size: 9.5px; font-weight: 800; letter-spacing: 0.3px;
+      border: 1.5px solid #fff;
+    }
+    .story-tag.orange { background: var(--accent); }
+    .story-tag.green { background: var(--ok); }
+    .story-name {
+      margin-top: 3px; font-size: 11px; font-weight: 600; color: #27272a;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Main container */
+    .wrap { padding: 0 14px; max-width: 680px; margin: 0 auto; }
+
+    /* Hero banner (Dona dark-espresso -> orange card) */
+    .hero-wrap { margin-top: 4px; }
+    .hero {
+      border-radius: 20px; padding: 18px 16px;
+      background: linear-gradient(125deg, #210e05 0%, #5a230b 56%, #ec5f1c 100%);
+      color: #fff; position: relative; overflow: hidden;
+      box-shadow: 0 10px 24px rgba(88, 34, 11, 0.22);
+      min-height: 142px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .hero::before {
+      content: ""; position: absolute; right: -30px; top: -35px;
+      width: 170px; height: 170px; border-radius: 999px;
+      background: radial-gradient(circle, rgba(255, 194, 138, 0.36) 0%, transparent 70%);
+      pointer-events: none;
+    }
+    .hero-content { position: relative; z-index: 2; flex: 1; min-width: 0; }
+    .hero-brand {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; font-weight: 700; opacity: 0.95; margin-bottom: 6px;
+    }
+    .hero-brand .logo-pill {
+      width: 22px; height: 22px; border-radius: 7px;
+      background: var(--accent); display: inline-flex; align-items: center; justify-content: center;
+      font-size: 13px; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+    }
+    .hero h2 { margin: 0 0 6px; font-size: 20px; line-height: 1.18; font-weight: 800; }
+    .hero p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.38; color: rgba(255, 255, 255, 0.88); }
+    .hero-btn {
+      display: inline-flex; align-items: center; gap: 6px;
+      border: 0; border-radius: 999px; padding: 8px 14px;
+      background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 700;
+      cursor: pointer; box-shadow: 0 4px 12px rgba(239, 99, 29, 0.35);
+    }
+    .hero-art {
+      position: relative; z-index: 2; flex: none; width: 88px; height: 88px;
+      border-radius: 22px; background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(255, 255, 255, 0.22); backdrop-filter: blur(8px);
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      text-align: center; padding: 6px;
+    }
+    .hero-art strong { font-size: 22px; line-height: 1.1; font-weight: 800; }
+    .hero-art span { font-size: 10.5px; opacity: 0.9; margin-top: 2px; }
+    .hero-dots { display: flex; justify-content: center; gap: 6px; margin-top: 10px; }
+    .hero-dot {
+      width: 6px; height: 6px; border-radius: 999px; background: #d4d4d8;
+      border: 0; padding: 0; cursor: pointer; transition: all 0.2s;
+    }
+    .hero-dot.active { width: 18px; background: var(--accent); }
+
+    /* Section Card (Kategoriyalar look) */
+    .card {
+      background: var(--card); border-radius: 20px; padding: 14px;
+      box-shadow: var(--shadow); margin-top: 12px;
+    }
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .sec-title {
+      display: flex; align-items: center; gap: 8px;
+      font-size: 16px; font-weight: 800; color: var(--text);
+    }
+    .sec-icon {
+      width: 24px; height: 24px; border-radius: 8px;
+      background: var(--accent-soft); color: var(--accent);
+      display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
+    }
+    .sec-link {
+      border: 0; background: transparent; color: #78350f;
+      font-size: 12.5px; font-weight: 700; cursor: pointer; padding: 4px 2px;
+    }
+
+    /* 4-col Category Tile Grid */
+    .tile-grid {
+      display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 8px;
+    }
+    .tile {
+      display: flex; flex-direction: column; align-items: center; text-align: center;
+      cursor: pointer; border: 0; background: transparent; padding: 0;
+    }
+    .tile-box {
+      width: 100%; aspect-ratio: 1 / 1; max-width: 72px;
+      border-radius: 16px; background: var(--accent-tint);
+      border: 1px solid #f7e6d9;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      position: relative; transition: transform 0.14s ease, border-color 0.14s ease;
+    }
+    .tile:active .tile-box { transform: scale(0.95); border-color: var(--accent); }
+    .tile-emoji { font-size: 24px; line-height: 1; }
+    .tile-num {
+      margin-top: 4px; font-size: 12px; font-weight: 800; color: var(--text);
+    }
+    .tile-pct {
+      position: absolute; top: 4px; right: 4px;
+      font-size: 9px; font-weight: 700; padding: 1px 5px; border-radius: 999px;
+      background: #fff; color: var(--accent-deep); border: 1px solid #f6dcc8;
+    }
+    .tile-label {
+      margin-top: 5px; font-size: 11px; font-weight: 600; color: #3f3f46;
+      line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+
+    /* Two-col Popular Cards ("Hozir ommabop" look) */
+    .two-col {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+    }
+    .mini-card {
+      background: var(--card); border-radius: 18px; padding: 13px;
+      box-shadow: var(--shadow); border: 1px solid var(--line);
+    }
+    .mini-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      font-size: 10.5px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-deep);
+    }
+    .pill.ok { background: var(--ok-bg); color: var(--ok); }
+    .pill.warn { background: var(--warn-bg); color: var(--warn); }
+    .pill.err { background: var(--err-bg); color: var(--err); }
+    .big-num { font-size: 24px; font-weight: 800; line-height: 1.1; margin: 2px 0; }
+    .sub-muted { font-size: 11.5px; color: var(--muted); }
+
+    /* Progress bars */
+    .bar-row { margin-top: 10px; }
+    .bar-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12.5px; font-weight: 600; margin-bottom: 5px;
+    }
+    .bar-track {
+      height: 8px; border-radius: 999px; background: #f1f2f6; overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #fb923c, var(--accent));
+      transition: width 0.35s ease;
+    }
+
+    /* Stats KPI row */
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .kpi {
+      background: var(--accent-tint); border: 1px solid #f7e4d6;
+      border-radius: 16px; padding: 12px;
+    }
+    .kpi .label { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+    .kpi .val { font-size: 22px; font-weight: 800; margin: 4px 0 2px; }
+    .kpi .delta { font-size: 11px; color: var(--accent-deep); font-weight: 700; }
+
+    /* Admin list & form */
+    .row-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 0; border-bottom: 1px solid var(--line);
+    }
+    .row-item:last-child { border-bottom: 0; padding-bottom: 0; }
+    .row-meta { min-width: 0; }
+    .row-title { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    .row-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .btn-danger {
+      border: 0; background: var(--err-bg); color: var(--err);
+      font-size: 12px; font-weight: 700; padding: 7px 11px; border-radius: 10px; cursor: pointer;
+    }
+    .btn-primary {
+      border: 0; background: var(--accent); color: #fff;
+      font-size: 13.5px; font-weight: 700; padding: 11px 16px; border-radius: 12px; cursor: pointer;
+    }
+    .btn-primary:disabled { opacity: 0.55; cursor: not-allowed; }
+    .input-row { display: flex; gap: 8px; margin-top: 10px; }
+    .input-box {
+      flex: 1; min-width: 0; border: 1.5px solid #e4e4e7; border-radius: 12px;
+      padding: 10px 12px; font-size: 14px; outline: 0; background: #fff;
+    }
+    .input-box:focus { border-color: var(--accent); }
+
+    /* Logs viewer */
+    .filter-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+    .chip {
+      border: 1px solid var(--line); background: #fff; color: #3f3f46;
+      padding: 5px 11px; border-radius: 999px; font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .log-box {
+      background: #18181b; color: #f4f4f5; border-radius: 14px; padding: 10px 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11px; line-height: 1.45; max-height: 360px; overflow-y: auto;
+    }
+    .log-entry { padding: 5px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); word-break: break-word; }
+    .log-entry:last-child { border-bottom: 0; }
+    .lvl-ERROR { color: #fca5a5; }
+    .lvl-WARNING { color: #fcd34d; }
+    .lvl-INFO { color: #a7f3d0; }
+
+    /* Views */
+    .view { display: none; }
+    .view.active { display: block; }
+
+    /* Bottom Navigation (Bosh | Statistika | Adminlar | Tizim) */
+    .bottom-nav {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+      background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(12px);
+      border-top: 1px solid var(--line);
+      padding: 7px 6px calc(7px + var(--safe-bottom));
+      display: grid; grid-template-columns: repeat(4, 1fr);
+    }
+    .nav-btn {
+      border: 0; background: transparent; color: #71717a;
+      display: flex; flex-direction: column; align-items: center; gap: 3px;
+      font-size: 11px; font-weight: 600; cursor: pointer; padding: 2px 0;
+    }
+    .nav-btn.active { color: var(--accent); font-weight: 800; }
+    .nav-btn svg { width: 22px; height: 22px; }
+
+    /* Toast & Blocking Banner */
+    .toast {
+      position: fixed; left: 50%; bottom: calc(82px + var(--safe-bottom));
+      transform: translateX(-50%) translateY(16px); opacity: 0; pointer-events: none;
+      background: #18181b; color: #fff; padding: 9px 16px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 600; z-index: 60; transition: all 0.2s ease;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); max-width: 90%; text-align: center;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .gate {
+      margin: 40px 16px; background: #fff; border-radius: 20px; padding: 24px 18px;
+      text-align: center; box-shadow: var(--shadow);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div id="gate" class="gate hidden">
+    <div style="font-size:40px">🛡</div>
+    <h3 id="gateTitle" style="margin:8px 0 6px">Kirish cheklangan</h3>
+    <p id="gateText" class="sub-muted" style="margin:0 0 14px"></p>
+    <button class="btn-primary" onclick="loadData(true)">Qayta tekshirish</button>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="top-backdrop">
+      <div class="top-bar">
+        <div class="search-pill">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+          </svg>
+          <input id="searchInput" type="search" placeholder="Platforma, user ID yoki log qidiring...">
+          <button id="clearSearch" class="clear-btn" aria-label="Tozalash">×</button>
+        </div>
+        <button id="langToggle" class="circle-btn" title="Til">🇺🇿</button>
+        <button id="refreshBtn" class="circle-btn" title="Yangilash">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+          </svg>
+        </button>
+        <button id="alertBtn" class="circle-btn" title="Tizim va loglar">
+          🔔
+          <span id="errBadge" class="dot-badge">0</span>
+        </button>
+      </div>
+
+      <div id="storiesRow" class="stories"></div>
+    </div>
+
+    <div class="wrap">
+      <!-- BOSH SAHIFA -->
+      <section id="view-home" class="view active">
+        <div id="searchResultsCard" class="card hidden">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">🔎</span><span id="lblSearchTitle">Qidiruv natijalari</span></div>
+          </div>
+          <div id="searchResultsBody"></div>
+        </div>
+
+        <div class="hero-wrap">
+          <div class="hero" id="heroCard"></div>
+          <div class="hero-dots" id="heroDots"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">☷</span><span id="lblCats">Ilovalar va funksiyalar</span></div>
+            <button class="sec-link" id="btnAllStats">Hammasi &gt;</button>
+          </div>
+          <div id="tileGrid" class="tile-grid"></div>
+        </div>
+
+        <div style="margin:14px 2px 8px;display:flex;justify-content:space-between;align-items:center">
+          <strong style="font-size:16px" id="lblPopular">Hozir ommabop</strong>
+          <button class="sec-link" id="btnPopAll">Barchasi &gt;</button>
+        </div>
+        <div id="popularCards" class="two-col"></div>
+      </section>
+
+      <!-- STATISTIKA -->
+      <section id="view-stats" class="view">
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">👥</span><span id="lblUsers">Foydalanuvchilar</span></div>
+          </div>
+          <div id="kpiGrid" class="kpi-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">📱</span><span id="lblPlatforms">Ilovalar reytingi</span></div>
+          </div>
+          <div id="platformBars"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">🎵</span><span id="lblMusic">Musiqa va qidiruv</span></div>
+          </div>
+          <div id="musicBreakdown"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">🌐</span><span id="lblLangs">Tillar va oxirgi faol foydalanuvchilar</span></div>
+          </div>
+          <div id="langBreakdown" style="margin-bottom:12px"></div>
+          <div id="recentUsersList"></div>
+        </div>
+      </section>
+
+      <!-- ADMINLAR -->
+      <section id="view-admins" class="view">
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">👑</span><span id="lblOwners">Super-adminlar</span></div>
+          </div>
+          <div id="ownerList"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">👮</span><span id="lblExtraAdmins">Qo'shimcha adminlar</span></div>
+          </div>
+          <div id="extraAdminList"></div>
+        </div>
+
+        <div id="addAdminCard" class="card">
+          <div class="sec-head" style="margin-bottom:4px">
+            <div class="sec-title"><span class="sec-icon">➕</span><span id="lblAddAdmin">Yangi admin qo'shish</span></div>
+          </div>
+          <p id="lblAddHint" class="sub-muted" style="margin:0">
+            Foydalanuvchi botga /id yozib olgan raqamli ID sini kiriting:
+          </p>
+          <div class="input-row">
+            <input id="newAdminId" class="input-box" type="number" inputmode="numeric" placeholder="Masalan: 123456789">
+            <button id="addAdminBtn" class="btn-primary">Qo'shish</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TIZIM VA LOGLAR -->
+      <section id="view-system" class="view">
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">🩺</span><span id="lblSysTitle">Server va xizmatlar holati</span></div>
+          </div>
+          <div id="systemChecks"></div>
+        </div>
+
+        <div class="card">
+          <div class="sec-head">
+            <div class="sec-title"><span class="sec-icon">📜</span><span id="lblLogsTitle">Oxirgi loglar</span></div>
+          </div>
+          <div id="logFilters" class="filter-chips"></div>
+          <div id="logBox" class="log-box"></div>
+        </div>
+      </section>
+    </div>
+
+    <nav class="bottom-nav">
+      <button class="nav-btn active" data-tab="home">
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 3 10.5V21h6v-6h6v6h6V10.5L12 3z"/></svg>
+        <span data-nav="home">Bosh</span>
+      </button>
+      <button class="nav-btn" data-tab="stats">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <path d="M4 19V9m6 10V5m6 14v-7m4 7H2"/>
+        </svg>
+        <span data-nav="stats">Statistika</span>
+      </button>
+      <button class="nav-btn" data-tab="admins">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>
+        </svg>
+        <span data-nav="admins">Adminlar</span>
+      </button>
+      <button class="nav-btn" data-tab="system">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.3 3.6-6 8-6s8 2.7 8 6"/>
+        </svg>
+        <span data-nav="system">Tizim</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor("#ef6723");
+    }
+
+    const I18N = {
+      uz: {
+        flag: "🇺🇿",
+        searchPh: "Platforma, user ID yoki log qidiring...",
+        searchTitle: "Qidiruv natijalari",
+        cats: "Ilovalar va funksiyalar",
+        all: "Hammasi >",
+        all2: "Barchasi >",
+        popular: "Hozir ommabop",
+        users: "Foydalanuvchilar",
+        platforms: "Ilovalar reytingi",
+        music: "Musiqa va qidiruv",
+        langs: "Tillar va oxirgi faollar",
+        owners: "Super-adminlar",
+        extraAdmins: "Qo'shimcha adminlar",
+        addAdmin: "Yangi admin qo'shish",
+        addHint: "Foydalanuvchi botga /id yozib olgan raqamli ID sini kiriting:",
+        addBtn: "Qo'shish",
+        sysTitle: "Server va xizmatlar holati",
+        logsTitle: "Oxirgi loglar",
+        nav: { home: "Bosh", stats: "Statistika", admins: "Adminlar", system: "Tizim" },
+        refresh: "Yangilash →",
+        checkSys: "Holatni ko'rish →",
+        manageAdm: "Adminlar →",
+        live: "JONLI",
+        totalUsers: "Jami",
+        new24: "24s yangi",
+        act24: "24s faol",
+        act7: "7 kun faol",
+        noExtraAdmins: "Hozircha qo'shimcha adminlar yo'q",
+        noData: "Hali ma'lumot yo'q",
+        remove: "O'chirish",
+        onlyOwner: "Faqat super-adminlar adminlarni boshqara oladi.",
+        denyTitle: "Kirish cheklangan",
+        denyOut: "Bu Mini App faqat Telegram bot ichidan ochilganda ishlaydi.",
+        denyAdmin: "Siz bu botning admini emassiz.",
+      },
+      ru: {
+        flag: "🇷🇺",
+        searchPh: "Поиск платформы, user ID или логов...",
+        searchTitle: "Результаты поиска",
+        cats: "Сервисы и функции",
+        all: "Все >",
+        all2: "Все >",
+        popular: "Сейчас популярно",
+        users: "Пользователи",
+        platforms: "Рейтинг сервисов",
+        music: "Музыка и поиск",
+        langs: "Языки и активные пользователи",
+        owners: "Супер-админы",
+        extraAdmins: "Доп. админы",
+        addAdmin: "Добавить админа",
+        addHint: "Введите числовой Telegram ID (команда /id в боте):",
+        addBtn: "Добавить",
+        sysTitle: "Состояние сервера и сервисов",
+        logsTitle: "Последние логи",
+        nav: { home: "Главная", stats: "Статистика", admins: "Админы", system: "Система" },
+        refresh: "Обновить →",
+        checkSys: "Проверить →",
+        manageAdm: "Админы →",
+        live: "LIVE",
+        totalUsers: "Всего",
+        new24: "Новых 24ч",
+        act24: "Активных 24ч",
+        act7: "Активных 7д",
+        noExtraAdmins: "Дополнительных админов пока нет",
+        noData: "Данных пока нет",
+        remove: "Удалить",
+        onlyOwner: "Управлять админами может только супер-админ.",
+        denyTitle: "Доступ закрыт",
+        denyOut: "Откройте это мини-приложение из Telegram-бота.",
+        denyAdmin: "У вас нет прав администратора.",
+      },
+      en: {
+        flag: "🇬🇧",
+        searchPh: "Search platform, user ID, or logs...",
+        searchTitle: "Search results",
+        cats: "Platforms & features",
+        all: "All >",
+        all2: "See all >",
+        popular: "Trending now",
+        users: "Users",
+        platforms: "Platform ranking",
+        music: "Music & search",
+        langs: "Languages & recent users",
+        owners: "Super-admins",
+        extraAdmins: "Extra admins",
+        addAdmin: "Add admin",
+        addHint: "Enter the numeric Telegram ID from /id:",
+        addBtn: "Add",
+        sysTitle: "Server & service health",
+        logsTitle: "Recent logs",
+        nav: { home: "Home", stats: "Stats", admins: "Admins", system: "System" },
+        refresh: "Refresh →",
+        checkSys: "Health →",
+        manageAdm: "Admins →",
+        live: "LIVE",
+        totalUsers: "Total",
+        new24: "New 24h",
+        act24: "Active 24h",
+        act7: "Active 7d",
+        noExtraAdmins: "No extra admins yet",
+        noData: "No data yet",
+        remove: "Remove",
+        onlyOwner: "Only super-admins can manage admins.",
+        denyTitle: "Access denied",
+        denyOut: "Open this Mini App inside the Telegram bot.",
+        denyAdmin: "You are not an admin of this bot.",
+      },
+    };
+
+    const SITES = {
+      instagram: { label: "Instagram", icon: "📸" },
+      youtube: { label: "YouTube", icon: "▶️" },
+      tiktok: { label: "TikTok", icon: "🎵" },
+      pinterest: { label: "Pinterest", icon: "📌" },
+      facebook: { label: "Facebook", icon: "📘" },
+      snapchat: { label: "Snapchat", icon: "👻" },
+    };
+
+    let state = {
+      lang: "uz",
+      tab: "home",
+      heroIdx: 0,
+      logFilter: "ALL",
+      query: "",
+      data: null,
+    };
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, c => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+      }[c]));
+    }
+
+    function haptic(kind = "light") {
+      try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred(kind); } catch (_) {}
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 2600);
+    }
+
+    function apiHeaders() {
+      return {
+        "Content-Type": "application/json",
+        "X-Telegram-Init-Data": (tg && tg.initData) || "",
+      };
+    }
+
+    function switchTab(tab) {
+      haptic();
+      state.tab = tab;
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === "view-" + tab));
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+    }
+
+    function formatAgo(unixTs) {
+      if (!unixTs) return "—";
+      const diff = Math.max(0, Math.floor(Date.now() / 1000 - unixTs));
+      if (diff < 60) return diff + "s";
+      if (diff < 3600) return Math.floor(diff / 60) + "m";
+      if (diff < 86400) return Math.floor(diff / 3600) + "h";
+      return Math.floor(diff / 86400) + "d";
+    }
+
+    function applyLabels() {
+      const L = I18N[state.lang];
+      document.getElementById("langToggle").textContent = L.flag;
+      document.getElementById("searchInput").placeholder = L.searchPh;
+      document.getElementById("lblSearchTitle").textContent = L.searchTitle;
+      document.getElementById("lblCats").textContent = L.cats;
+      document.getElementById("btnAllStats").textContent = L.all;
+      document.getElementById("btnPopAll").textContent = L.all2;
+      document.getElementById("lblPopular").textContent = L.popular;
+      document.getElementById("lblUsers").textContent = L.users;
+      document.getElementById("lblPlatforms").textContent = L.platforms;
+      document.getElementById("lblMusic").textContent = L.music;
+      document.getElementById("lblLangs").textContent = L.langs;
+      document.getElementById("lblOwners").textContent = L.owners;
+      document.getElementById("lblExtraAdmins").textContent = L.extraAdmins;
+      document.getElementById("lblAddAdmin").textContent = L.addAdmin;
+      document.getElementById("lblAddHint").textContent = L.addHint;
+      document.getElementById("addAdminBtn").textContent = L.addBtn;
+      document.getElementById("lblSysTitle").textContent = L.sysTitle;
+      document.getElementById("lblLogsTitle").textContent = L.logsTitle;
+      document.querySelectorAll("[data-nav]").forEach(el => {
+        el.textContent = L.nav[el.dataset.nav];
+      });
+    }
+
+    function renderStories(d) {
+      const L = I18N[state.lang];
+      const st = d.stats;
+      const errCount = d.logs.filter(l => l.level === "ERROR").length;
+      const badge = document.getElementById("errBadge");
+      badge.textContent = String(errCount);
+      badge.classList.toggle("show", errCount > 0);
+
+      const siteMap = Object.fromEntries(st.by_site);
+      const stories = [
+        { val: st.active_24h, tag: L.live, tagCls: "", ringCls: "", name: L.act24, tab: "stats" },
+        { val: st.downloads_24h, tag: "24S", tagCls: "orange", ringCls: "", name: "Yuklashlar", tab: "stats" },
+        { val: st.music_24h, tag: "TOP", tagCls: "orange", ringCls: "", name: "Musiqa", tab: "stats" },
+        { val: siteMap.instagram || 0, tag: "IG", tagCls: "orange", ringCls: "", name: "Instagram", tab: "stats" },
+        {
+          val: siteMap.youtube || 0,
+          tag: d.system.youtube_cookies ? "YT OK" : "YT!",
+          tagCls: d.system.youtube_cookies ? "green" : "",
+          ringCls: d.system.youtube_cookies ? "ok" : "warn",
+          name: "YouTube",
+          tab: "system",
+        },
+        {
+          val: errCount,
+          tag: errCount ? "XATO" : "OK",
+          tagCls: errCount ? "" : "green",
+          ringCls: errCount ? "warn" : "ok",
+          name: "Loglar",
+          tab: "system",
+        },
+      ];
+      document.getElementById("storiesRow").innerHTML = stories.map(s => `
+        <div class="story" data-go="${s.tab}">
+          <div class="story-ring ${s.ringCls}">
+            <div class="story-inner">${esc(s.val)}</div>
+          </div>
+          <span class="story-tag ${s.tagCls}">${esc(s.tag)}</span>
+          <div class="story-name">${esc(s.name)}</div>
+        </div>
+      `).join("");
+      document.querySelectorAll("#storiesRow .story").forEach(el => {
+        el.onclick = () => switchTab(el.dataset.go);
+      });
+    }
+
+    function renderHero(d) {
+      const L = I18N[state.lang];
+      const st = d.stats;
+      const botTag = d.bot.username ? "@" + d.bot.username : "MusicFinder";
+      const slides = [
+        {
+          title: "Admin Statistika",
+          desc: `Jami ${st.total_users} ta foydalanuvchi · Oxirgi 24 soatda +${st.new_24h} yangi, ${st.downloads_24h} ta yuklash`,
+          cta: L.refresh,
+          big: st.total_users,
+          sub: L.totalUsers,
+          action: () => loadData(true),
+        },
+        {
+          title: d.system.youtube_cookies ? "Tizim to'liq tayyor" : "YouTube cheklovi bormi?",
+          desc: `Limit: ${st.total_downloads} yuklash · ${d.system.max_file_mb} MB · YT Cookie: ${d.system.youtube_cookies ? "bor" : "yo'q"}`,
+          cta: L.checkSys,
+          big: d.system.max_file_mb + "MB",
+          sub: d.system.local_bot_api ? "Local API" : "Bot API",
+          action: () => switchTab("system"),
+        },
+        {
+          title: "Adminlar jamoasi",
+          desc: `${d.admins.owners.length} ta super-admin · ${d.admins.extras.length} ta qo'shimcha admin`,
+          cta: L.manageAdm,
+          big: st.total_admins,
+          sub: "Admin",
+          action: () => switchTab("admins"),
+        },
+      ];
+      const idx = state.heroIdx % slides.length;
+      const cur = slides[idx];
+      document.getElementById("heroCard").innerHTML = `
+        <div class="hero-content">
+          <div class="hero-brand"><span class="logo-pill">⚡</span><span>${esc(botTag)}</span></div>
+          <h2>${esc(cur.title)}</h2>
+          <p>${esc(cur.desc)}</p>
+          <button class="hero-btn" id="heroActionBtn">${esc(cur.cta)}</button>
+        </div>
+        <div class="hero-art">
+          <strong>${esc(cur.big)}</strong>
+          <span>${esc(cur.sub)}</span>
+        </div>
+      `;
+      document.getElementById("heroActionBtn").onclick = cur.action;
+      document.getElementById("heroDots").innerHTML = slides.map((_, i) =>
+        `<button class="hero-dot ${i === idx ? "active" : ""}" data-hi="${i}"></button>`
+      ).join("");
+      document.querySelectorAll(".hero-dot").forEach(btn => {
+        btn.onclick = () => { state.heroIdx = Number(btn.dataset.hi); renderHero(state.data); };
+      });
+    }
+
+    function renderTiles(d) {
+      const st = d.stats;
+      const siteMap = Object.fromEntries(st.by_site);
+      const mc = st.music_counts || {};
+      const totalDl = st.total_downloads || 0;
+      const pct = k => totalDl ? Math.round((siteMap[k] || 0) * 100 / totalDl) + "%" : "";
+
+      const tiles = [
+        ...Object.keys(SITES).map(k => ({
+          icon: SITES[k].icon, label: SITES[k].label, num: siteMap[k] || 0, pct: pct(k), tab: "stats",
+        })),
+        { icon: "🎧", label: "Shazam", num: mc.recognize || 0, pct: "", tab: "stats" },
+        { icon: "🎼", label: "Qo'shiq (1–10)", num: mc.audio || 0, pct: "", tab: "stats" },
+        { icon: "🔊", label: "Audio", num: mc.extract_audio || 0, pct: "", tab: "stats" },
+        { icon: "🔎", label: "Qidiruv", num: mc.search || 0, pct: "", tab: "stats" },
+        { icon: "📄", label: "Matnlar", num: mc.lyrics || 0, pct: "", tab: "stats" },
+        { icon: "👮", label: "Adminlar", num: st.total_admins, pct: "", tab: "admins" },
+      ];
+      document.getElementById("tileGrid").innerHTML = tiles.map(t => `
+        <button class="tile" data-tab="${t.tab}">
+          <div class="tile-box">
+            ${t.pct ? `<span class="tile-pct">${esc(t.pct)}</span>` : ""}
+            <span class="tile-emoji">${t.icon}</span>
+            <span class="tile-num">${esc(t.num)}</span>
+          </div>
+          <span class="tile-label">${esc(t.label)}</span>
+        </button>
+      `).join("");
+      document.querySelectorAll("#tileGrid .tile").forEach(el => {
+        el.onclick = () => switchTab(el.dataset.tab);
+      });
+    }
+
+    function renderPopular(d) {
+      const st = d.stats;
+      const top = st.by_site[0];
+      const topMeta = top ? (SITES[top[0]] || { label: top[0], icon: "📥" }) : null;
+      const topPct = top && st.total_downloads ? Math.round(top[1] * 100 / st.total_downloads) : 0;
+      const langs = st.langs || {};
+      const uz = langs.uz || 0, ru = langs.ru || 0, en = langs.en || 0;
+      const totalLang = Math.max(1, st.total_users);
+
+      document.getElementById("popularCards").innerHTML = `
+        <div class="mini-card">
+          <div class="mini-top">
+            <span class="pill">${topMeta ? topMeta.icon + " #1 Top" : "📥 Top"}</span>
+            <span class="sub-muted">${top ? topPct + "%" : ""}</span>
+          </div>
+          <div class="big-num">${top ? esc(top[1]) : 0}</div>
+          <div class="sub-muted">${topMeta ? esc(topMeta.label) : I18N[state.lang].noData}</div>
+          <div class="bar-track" style="margin-top:8px"><div class="bar-fill" style="width:${topPct}%"></div></div>
+        </div>
+        <div class="mini-card">
+          <div class="mini-top">
+            <span class="pill ok">🌐 Tillar</span>
+            <span class="sub-muted">${st.active_7d} / 7k</span>
+          </div>
+          <div class="big-num">${st.total_users}</div>
+          <div class="sub-muted">🇺🇿 ${uz} · 🇷🇺 ${ru} · 🇬🇧 ${en}</div>
+          <div class="bar-track" style="margin-top:8px">
+            <div class="bar-fill" style="width:${Math.round(uz * 100 / totalLang)}%"></div>
+          </div>
+        </div>
+      `;
+    }
+
+    function renderStats(d) {
+      const L = I18N[state.lang];
+      const st = d.stats;
+      document.getElementById("kpiGrid").innerHTML = `
+        <div class="kpi"><div class="label">${esc(L.totalUsers)}</div><div class="val">${st.total_users}</div><div class="delta">+${st.new_24h} (24s)</div></div>
+        <div class="kpi"><div class="label">${esc(L.act24)}</div><div class="val">${st.active_24h}</div><div class="delta">${esc(L.act7)}: ${st.active_7d}</div></div>
+        <div class="kpi"><div class="label">📥 Yuklashlar</div><div class="val">${st.total_downloads}</div><div class="delta">24s: ${st.downloads_24h}</div></div>
+        <div class="kpi"><div class="label">🎵 Musiqa</div><div class="val">${Object.values(st.music_counts || {}).reduce((a, b) => a + b, 0)}</div><div class="delta">24s: ${st.music_24h}</div></div>
+      `;
+
+      const sites = st.by_site.length ? st.by_site : [];
+      document.getElementById("platformBars").innerHTML = sites.length
+        ? sites.map(([site, cnt]) => {
+            const m = SITES[site] || { label: site, icon: "📱" };
+            const pct = st.total_downloads ? Math.round(cnt * 100 / st.total_downloads) : 0;
+            const d24 = (st.by_site_24h || {})[site] || 0;
+            return `
+              <div class="bar-row">
+                <div class="bar-head">
+                  <span>${m.icon} ${esc(m.label)}</span>
+                  <span><b>${cnt}</b> (${pct}% · 24s: ${d24})</span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
+              </div>`;
+          }).join("")
+        : `<p class="sub-muted" style="margin:0">${esc(L.noData)}</p>`;
+
+      const mc = st.music_counts || {};
+      const musicItems = [
+        ["🎧 Ovoz/videodan topish", mc.recognize || 0],
+        ["🎼 Qo'shiq yuklash (1–10)", mc.audio || 0],
+        ["🔊 Videodan audio", mc.extract_audio || 0],
+        ["🔎 Matndan qidiruv", mc.search || 0],
+        ["📄 Qo'shiq matni", mc.lyrics || 0],
+      ];
+      const maxM = Math.max(1, ...musicItems.map(i => i[1]));
+      document.getElementById("musicBreakdown").innerHTML = musicItems.map(([lbl, cnt]) => `
+        <div class="bar-row">
+          <div class="bar-head"><span>${esc(lbl)}</span><b>${cnt}</b></div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.round(cnt * 100 / maxM)}%"></div></div>
+        </div>
+      `).join("");
+
+      const langs = st.langs || {};
+      document.getElementById("langBreakdown").innerHTML = `
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <span class="pill">🇺🇿 O'zbek: ${langs.uz || 0}</span>
+          <span class="pill">🇷🇺 Rus: ${langs.ru || 0}</span>
+          <span class="pill">🇬🇧 Ingliz: ${langs.en || 0}</span>
+        </div>
+      `;
+      document.getElementById("recentUsersList").innerHTML = d.recent_users.length
+        ? d.recent_users.map(u => `
+            <div class="row-item">
+              <div class="row-meta">
+                <div class="row-title"><code>${esc(u.id)}</code> <span class="pill">${esc(u.lang || "—")}</span></div>
+                <div class="row-sub">${esc(u.created_at)}</div>
+              </div>
+              <span class="sub-muted">${esc(formatAgo(u.last_seen))}</span>
+            </div>`).join("")
+        : `<p class="sub-muted">${esc(L.noData)}</p>`;
+    }
+
+    function renderAdmins(d) {
+      const L = I18N[state.lang];
+      const isOwner = Boolean(d.viewer.is_owner);
+      document.getElementById("ownerList").innerHTML = d.admins.owners.map(uid => `
+        <div class="row-item">
+          <div class="row-meta">
+            <div class="row-title">👑 <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
+            <div class="row-sub">Super-admin</div>
+          </div>
+          <span class="pill">Himoyalangan</span>
+        </div>
+      `).join("");
+
+      document.getElementById("extraAdminList").innerHTML = d.admins.extras.length
+        ? d.admins.extras.map(uid => `
+            <div class="row-item">
+              <div class="row-meta">
+                <div class="row-title">👮 <code>${esc(uid)}</code> ${uid === d.viewer.id ? '<span class="pill ok">Siz</span>' : ''}</div>
+                <div class="row-sub">Admin</div>
+              </div>
+              ${isOwner ? `<button class="btn-danger" data-del="${esc(uid)}">${esc(L.remove)}</button>` : ""}
+            </div>
+          `).join("")
+        : `<p class="sub-muted" style="margin:0">${esc(L.noExtraAdmins)}</p>`;
+
+      document.querySelectorAll("[data-del]").forEach(btn => {
+        btn.onclick = () => deleteAdmin(btn.dataset.del);
+      });
+
+      const addCard = document.getElementById("addAdminCard");
+      if (isOwner) {
+        addCard.classList.remove("hidden");
+      } else {
+        addCard.classList.add("hidden");
+      }
+    }
+
+    function renderSystem(d) {
+      const sys = d.system;
+      const rows = [
+        ["YouTube Cookie", sys.youtube_cookies ? ["ok", "✅ Ulangan"] : ["warn", "⚠️ Yo'q (Render IP cheklashi mumkin)"]],
+        ["Instagram Cookie", sys.instagram_cookies ? ["ok", "✅ Ulangan"] : ["ok", "ℹ️ Ochiq rejim + embed"]],
+        ["Maksimal fayl", ["ok", `${sys.max_file_mb} MB`]],
+        ["Bot API", sys.local_bot_api ? ["ok", "✅ Local (2 GB)"] : ["ok", "ℹ️ Standart (50 MB)"]],
+        ["Gemini qo'shiq matni", sys.gemini_enabled ? ["ok", "✅ Yoqilgan"] : ["warn", "⚠️ Kalit yo'q"]],
+        ["AudD zaxira", sys.audd_enabled ? ["ok", "✅ Yoqilgan"] : ["ok", "ℹ️ O'chiq"]],
+        ["Ombor kanali", sys.storage_chat_set ? ["ok", "✅ Ulangan"] : ["ok", "ℹ️ O'chiq"]],
+        ["Parallel / Prefetch", ["ok", `${sys.max_parallel} / ${sys.prefetch_count}`]],
+      ];
+      document.getElementById("systemChecks").innerHTML = rows.map(([k, [cls, txt]]) => `
+        <div class="row-item">
+          <span class="row-title" style="font-size:13px">${esc(k)}</span>
+          <span class="pill ${cls}">${esc(txt)}</span>
+        </div>
+      `).join("");
+
+      const filters = ["ALL", "ERROR", "WARNING", "INFO"];
+      document.getElementById("logFilters").innerHTML = filters.map(f => `
+        <button class="chip ${state.logFilter === f ? "active" : ""}" data-lf="${f}">${f === "ALL" ? "Hammasi" : f}</button>
+      `).join("");
+      document.querySelectorAll("[data-lf]").forEach(b => {
+        b.onclick = () => { state.logFilter = b.dataset.lf; renderSystem(state.data); };
+      });
+
+      const q = state.query.trim().toLowerCase();
+      const filtered = d.logs.filter(l =>
+        (state.logFilter === "ALL" || l.level === state.logFilter)
+        && (!q || (l.message + " " + l.logger).toLowerCase().includes(q))
+      );
+      document.getElementById("logBox").innerHTML = filtered.length
+        ? filtered.map(l => `
+            <div class="log-entry">
+              <span class="lvl-${esc(l.level)}">[${esc(l.level)}]</span>
+              <span style="color:#9ca3af">${esc(l.time.slice(11))}</span>
+              <span>${esc(l.message)}</span>
+            </div>
+          `).join("")
+        : `<div class="log-entry" style="color:#9ca3af">Loglar topilmadi.</div>`;
+    }
+
+    function renderSearch(d) {
+      const q = state.query.trim().toLowerCase();
+      const card = document.getElementById("searchResultsCard");
+      if (!q) { card.classList.add("hidden"); return; }
+      card.classList.remove("hidden");
+
+      const hits = [];
+      for (const [k, cnt] of d.stats.by_site) {
+        const label = (SITES[k] && SITES[k].label) || k;
+        if (label.toLowerCase().includes(q) || k.includes(q)) {
+          hits.push({ title: `${(SITES[k] || { icon: "📱" }).icon} ${label}`, sub: `${cnt} ta yuklash`, tab: "stats" });
+        }
+      }
+      for (const u of d.recent_users) {
+        if (String(u.id).includes(q)) {
+          hits.push({ title: `👤 User ${u.id}`, sub: `Til: ${u.lang || "—"}`, tab: "stats" });
+        }
+      }
+      for (const l of d.logs.slice(0, 20)) {
+        if (l.message.toLowerCase().includes(q)) {
+          hits.push({ title: `[${l.level}] ${l.time.slice(11)}`, sub: l.message.slice(0, 90), tab: "system" });
+        }
+      }
+      document.getElementById("searchResultsBody").innerHTML = hits.length
+        ? hits.slice(0, 8).map(h => `
+            <div class="row-item" style="cursor:pointer" data-go="${h.tab}">
+              <div class="row-meta">
+                <div class="row-title">${esc(h.title)}</div>
+                <div class="row-sub">${esc(h.sub)}</div>
+              </div>
+              <span class="sec-link">&gt;</span>
+            </div>
+          `).join("")
+        : `<p class="sub-muted" style="margin:0">Hech narsa topilmadi.</p>`;
+      document.querySelectorAll("#searchResultsBody [data-go]").forEach(el => {
+        el.onclick = () => switchTab(el.dataset.go);
+      });
+    }
+
+    function renderAll() {
+      if (!state.data) return;
+      applyLabels();
+      renderStories(state.data);
+      renderHero(state.data);
+      renderTiles(state.data);
+      renderPopular(state.data);
+      renderStats(state.data);
+      renderAdmins(state.data);
+      renderSystem(state.data);
+      renderSearch(state.data);
+    }
+
+    async function loadData(manual = false) {
+      const btn = document.getElementById("refreshBtn");
+      btn.classList.add("spinning");
+      try {
+        const res = await fetch("/miniapp/api/data", { headers: apiHeaders() });
+        if (!res.ok) {
+          const L = I18N[state.lang];
+          document.getElementById("app").classList.add("hidden");
+          document.getElementById("gate").classList.remove("hidden");
+          document.getElementById("gateTitle").textContent = L.denyTitle;
+          document.getElementById("gateText").textContent = res.status === 401 ? L.denyOut : L.denyAdmin;
+          return;
+        }
+        state.data = await res.json();
+        document.getElementById("gate").classList.add("hidden");
+        document.getElementById("app").classList.remove("hidden");
+        renderAll();
+        if (manual) showToast("Yangilandi");
+      } catch (_) {
+        showToast("Server bilan aloqa bo'lmadi");
+      } finally {
+        btn.classList.remove("spinning");
+      }
+    }
+
+    async function addAdmin() {
+      const inp = document.getElementById("newAdminId");
+      const raw = inp.value.trim();
+      if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
+        showToast("Faqat musbat Telegram ID raqamini kiriting");
+        return;
+      }
+      const btn = document.getElementById("addAdminBtn");
+      btn.disabled = true;
+      try {
+        const res = await fetch("/miniapp/api/admins", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ user_id: Number(raw) }),
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          showToast(payload.error === "already_admin" || payload.error === "already_owner"
+            ? "Bu foydalanuvchi allaqachon admin"
+            : (payload.error || "Qo'shib bo'lmadi"));
+          return;
+        }
+        inp.value = "";
+        state.data = payload;
+        renderAll();
+        haptic("medium");
+        showToast("✅ Admin qo'shildi: " + raw);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function deleteAdmin(uid) {
+      haptic();
+      try {
+        const res = await fetch("/miniapp/api/admins/" + encodeURIComponent(uid), {
+          method: "DELETE",
+          headers: apiHeaders(),
+        });
+        if (!res.ok) { showToast("O'chirib bo'lmadi"); return; }
+        state.data = await res.json();
+        renderAll();
+        showToast("🗑 O'chirildi: " + uid);
+      } catch (_) {
+        showToast("Xatolik yuz berdi");
+      }
+    }
+
+    document.querySelectorAll(".nav-btn").forEach(b => {
+      b.onclick = () => switchTab(b.dataset.tab);
+    });
+    document.getElementById("btnAllStats").onclick = () => switchTab("stats");
+    document.getElementById("btnPopAll").onclick = () => switchTab("stats");
+    document.getElementById("alertBtn").onclick = () => switchTab("system");
+    document.getElementById("refreshBtn").onclick = () => { haptic(); loadData(true); };
+    document.getElementById("langToggle").onclick = () => {
+      const order = ["uz", "ru", "en"];
+      state.lang = order[(order.indexOf(state.lang) + 1) % order.length];
+      haptic();
+      renderAll();
+    };
+    const searchEl = document.getElementById("searchInput");
+    const clearEl = document.getElementById("clearSearch");
+    searchEl.oninput = () => {
+      state.query = searchEl.value;
+      clearEl.classList.toggle("show", Boolean(state.query));
+      if (state.data) { renderSearch(state.data); renderSystem(state.data); }
+    };
+    clearEl.onclick = () => {
+      searchEl.value = ""; state.query = ""; clearEl.classList.remove("show");
+      if (state.data) { renderSearch(state.data); renderSystem(state.data); }
+    };
+    document.getElementById("addAdminBtn").onclick = addAdmin;
+
+    setInterval(() => { if (state.data) { state.heroIdx = (state.heroIdx + 1) % 3; renderHero(state.data); } }, 6500);
+    loadData(false);
+  </script>
+</body>
+</html>

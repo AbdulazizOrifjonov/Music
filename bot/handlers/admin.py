@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, LinkPreviewOptions, Message, MessageOri
 
 from bot.config import Settings
 from bot.db import AdminStats, Database, UserRecord
-from bot.handlers.common import clear_admin_commands, sync_admin_commands
+from bot.handlers.common import clear_admin_commands, miniapp_url, sync_admin_commands
 from bot.keyboards import AdminCb, admin_add_kb, admin_list_kb, admin_panel_kb
 from bot.texts import t
 
@@ -119,7 +119,7 @@ async def cmd_admin(
     stats = await db.get_stats()
     await message.answer(
         _format_stats(stats, lang, settings.owner_ids),
-        reply_markup=admin_panel_kb(lang, _is_owner(user.id, settings)),
+        reply_markup=admin_panel_kb(lang, _is_owner(user.id, settings), miniapp_url()),
         link_preview_options=LinkPreviewOptions(is_disabled=True),
     )
 
@@ -178,7 +178,7 @@ async def on_admin_action(
         with suppress(TelegramBadRequest):
             await msg.edit_text(
                 _format_stats(stats, lang, settings.owner_ids),
-                reply_markup=admin_panel_kb(lang, is_owner),
+                reply_markup=admin_panel_kb(lang, is_owner, miniapp_url()),
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             )
         await callback.answer()

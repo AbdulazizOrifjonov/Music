@@ -4,7 +4,7 @@ from __future__ import annotations
 
 
 from aiogram.filters.callback_data import CallbackData
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, ReplyKeyboardRemove, WebAppInfo
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.services.links import google_search_url, youtube_search_url
@@ -138,29 +138,37 @@ def no_menu() -> ReplyKeyboardRemove:
     return ReplyKeyboardRemove(remove_keyboard=True)
 
 
-def settings_kb(lang: str | None, is_admin: bool = False) -> InlineKeyboardMarkup:
+def settings_kb(lang: str | None, is_admin: bool = False, miniapp: str | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "btn_change_lang"), callback_data=NavCb(action="lang"))
     if is_admin:
+        if miniapp:
+            kb.button(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))
         kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
     kb.button(text=t(lang, "btn_back"), callback_data=NavCb(action="close"))
     kb.adjust(1)
     return kb.as_markup()
 
 
-def admin_shortcut_kb(lang: str | None) -> InlineKeyboardMarkup:
+def admin_shortcut_kb(lang: str | None, miniapp: str | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    if miniapp:
+        kb.button(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))
     kb.button(text=t(lang, "adm_btn_open"), callback_data=AdminCb(action="stats"))
+    kb.adjust(1)
     return kb.as_markup()
 
 
-def admin_panel_kb(lang: str | None, is_owner: bool) -> InlineKeyboardMarkup:
+def admin_panel_kb(lang: str | None, is_owner: bool, miniapp: str | None = None) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.button(text=t(lang, "adm_btn_refresh"), callback_data=AdminCb(action="stats"))
     if is_owner:
         kb.button(text=t(lang, "adm_btn_admins"), callback_data=AdminCb(action="admins"))
+    if miniapp:
+        kb.button(text=t(lang, "adm_btn_miniapp"), web_app=WebAppInfo(url=miniapp))
     kb.button(text=t(lang, "btn_close"), callback_data=NavCb(action="close"))
-    kb.adjust(2 if is_owner else 1, 1)
+    rows = [2 if is_owner else 1, *( [1] if miniapp else [] ), 1]
+    kb.adjust(*rows)
     return kb.as_markup()
 
 

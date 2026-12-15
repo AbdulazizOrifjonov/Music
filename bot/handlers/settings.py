@@ -9,6 +9,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import Settings
 from bot.db import Database, UserRecord
+from bot.handlers.common import miniapp_url
 from bot.keyboards import NavCb, lang_kb, settings_kb
 from bot.texts import t, variants
 
@@ -21,7 +22,7 @@ async def open_settings(message: Message, user: UserRecord, db: Database, settin
     await state.clear()
     text = t(user.lang, "settings_title", lang_name=t(user.lang, "lang_name"))
     is_admin = await db.is_admin(user.id, settings.owner_ids)
-    await message.answer(text, reply_markup=settings_kb(user.lang, is_admin=is_admin))
+    await message.answer(text, reply_markup=settings_kb(user.lang, is_admin=is_admin, miniapp=miniapp_url()))
 
 
 @router.callback_query(NavCb.filter(F.action == "lang"))

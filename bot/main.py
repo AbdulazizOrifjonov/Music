@@ -31,6 +31,7 @@ from bot.db import Database
 from bot.handlers import get_routers
 from bot.handlers.common import public_commands, sync_admin_commands
 from bot.logs import setup_logging
+from bot.miniapp import register_miniapp_routes
 from bot.middlewares.errors import on_error
 from bot.middlewares.retry import RetryAfter
 from bot.middlewares.user import UserMiddleware
@@ -171,11 +172,16 @@ def create_web_app(
     dp: Dispatcher | None = None,
     bot: Bot | None = None,
     secret_token: str | None = None,
+    settings: Settings | None = None,
+    db: Database | None = None,
+    downloader: Downloader | None = None,
 ) -> tuple[web.Application, SimpleRequestHandler | None]:
-    """Render Web Service uchun HTTP server: sog'liqni tekshirish (/health) va ixtiyoriy Telegram webhook."""
+    """Render Web Service uchun HTTP server: /health, Telegram webhook va admin Mini App."""
     app = web.Application()
     app.router.add_get("/", _health_response)
     app.router.add_get("/health", _health_response)
+    if settings is not None and db is not None and bot is not None:
+        register_miniapp_routes(app, settings, db, bot, downloader)
     handler: SimpleRequestHandler | None = None
     if dp is not None and bot is not None:
         handler = SimpleRequestHandler(
@@ -427,7 +433,7 @@ async def run() -> None:
     port, webhook_base = resolve_web_config()
     if port is not None and webhook_base is not None:
         secret = webhook_secret(settings.bot_token.get_secret_value())
-        app, handler = create_web_app(dp, bot, secret)
+        app, handler = create_web_app(dp, bot, secret, settings=settings, db=db, downloader=downloader)
         runner: web.AppRunner | None = None
         warm_up: asyncio.Task[object] | None = None
         try:
@@ -455,7 +461,7 @@ async def run() -> None:
     warm_up = None
     try:
         if port is not None:
-            health_app, _ = create_web_app()
+            health_app, _ = create_web_app(bot=bot, settings=settings, db=db, downloader=downloader)
             health_runner = await _start_http(health_app, port)
             logger.info("Sog'liqni tekshirish serveri ochildi: port %d", port)
         await _clear_webhook(bot)

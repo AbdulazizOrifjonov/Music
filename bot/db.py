@@ -288,6 +288,23 @@ class Database:
             extra_admins=int(extra_admins or 0),
         )
 
+    async def recent_users(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Oxirgi faol foydalanuvchilar ro'yxati (Mini App statistika jadvali uchun)."""
+        async with self.conn.execute(
+            "SELECT id, lang, last_seen, created_at FROM users "
+            "ORDER BY COALESCE(last_seen, 0) DESC, created_at DESC LIMIT ?",
+            (limit,),
+        ) as cur:
+            return [
+                {
+                    "id": int(r["id"]),
+                    "lang": r["lang"],
+                    "last_seen": float(r["last_seen"]) if r["last_seen"] is not None else None,
+                    "created_at": str(r["created_at"]),
+                }
+                for r in await cur.fetchall()
+            ]
+
     # --- kesh ---
 
     async def get_cached(self, key: str) -> tuple[str | None, list[dict[str, Any]]] | None:

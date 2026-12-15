@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+import os
+from collections.abc import Mapping
 from contextlib import suppress
 
 from aiogram import Bot, F, Router
@@ -124,6 +126,15 @@ async def clear_admin_commands(bot: Bot, user_id: int) -> None:
     """Adminlikdan olinganda shaxsiy menyudagi /admin buyrug'ini olib tashlaydi."""
     with suppress(TelegramAPIError):
         await bot.delete_my_commands(scope=BotCommandScopeChat(chat_id=user_id))
+
+
+def miniapp_url(env: Mapping[str, str] | None = None) -> str | None:
+    """Telegram Mini App uchun HTTPS manzil (masalan, Render'da) yoki None."""
+    source = os.environ if env is None else env
+    raw = (source.get("WEBHOOK_URL") or source.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+    if raw.startswith("https://"):
+        return f"{raw}/miniapp"
+    return None
 
 
 @router.callback_query(NavCb.filter(F.action == "close"))

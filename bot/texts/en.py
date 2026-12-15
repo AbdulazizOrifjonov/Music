@@ -153,6 +153,7 @@ TEXTS: dict[str, str] = {
     "cmd_admin": "Admin panel",
     # --- admin panel ---
     "adm_btn_open": "🛡 Admin panel",
+    "adm_btn_miniapp": "📱 Mini App",
     "adm_title": "🛡 <b>Admin Panel — Statistics</b>",
     "adm_users": (
         "👥 <b>Users</b>\n"

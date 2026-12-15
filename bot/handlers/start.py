@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, Message
 
 from bot.config import Settings
 from bot.db import Database, UserRecord
-from bot.handlers.common import close_window, sync_admin_commands
+from bot.handlers.common import close_window, miniapp_url, sync_admin_commands
 from bot.keyboards import LangCb, admin_shortcut_kb, lang_kb, no_menu
 from bot.texts import DEFAULT_LANG, LANGS, t, variants
 
@@ -27,7 +27,7 @@ async def cmd_start(
     await message.answer(t(lang, "welcome"), reply_markup=no_menu())
     if await db.is_admin(user.id, settings.owner_ids):
         await sync_admin_commands(bot, user.id, lang)
-        await message.answer(t(lang, "adm_btn_open"), reply_markup=admin_shortcut_kb(lang))
+        await message.answer(t(lang, "adm_btn_open"), reply_markup=admin_shortcut_kb(lang, miniapp_url()))
 
 
 @router.callback_query(LangCb.filter())
@@ -43,7 +43,7 @@ async def on_lang_chosen(
     await bot.send_message(user.id, text, reply_markup=no_menu())
     if await db.is_admin(user.id, settings.owner_ids):
         await sync_admin_commands(bot, user.id, code)
-        await bot.send_message(user.id, t(code, "adm_btn_open"), reply_markup=admin_shortcut_kb(code))
+        await bot.send_message(user.id, t(code, "adm_btn_open"), reply_markup=admin_shortcut_kb(code, miniapp_url()))
 
 
 @router.message(F.text.in_(variants("old_btn_reminders")))
