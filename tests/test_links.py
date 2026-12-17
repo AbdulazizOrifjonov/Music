@@ -37,6 +37,11 @@ def test_find_links(text, expected):
         ("https://pin.it/abc", "pinterest"),
         ("https://fb.watch/abc/", "facebook"),
         ("https://www.snapchat.com/spotlight/abc", "snapchat"),
+        ("https://snapchat.com/t/8ziDB5Vn", "snapchat"),
+        ("https://t.snapchat.com/8ziDB5Vn", "snapchat"),
+        ("https://story.snapchat.com/s/abc", "snapchat"),
+        ("https://www.snapchat.com/@user/spotlight/W7_abc", "snapchat"),
+        ("https://www.snapchat.com/@user/highlight/1234-5678", "snapchat"),
         ("HTTPS://WWW.YOUTUBE.COM/watch?v=x", "youtube"),
     ],
 )

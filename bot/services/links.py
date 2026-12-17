@@ -13,7 +13,7 @@ SITES: dict[str, tuple[str, ...]] = {
     "tiktok": ("tiktok.com", "vm.tiktok.com", "vt.tiktok.com"),
     "pinterest": ("pinterest.com", "pin.it"),
     "facebook": ("facebook.com", "fb.watch"),
-    "snapchat": ("snapchat.com",),
+    "snapchat": ("snapchat.com", "t.snapchat.com", "story.snapchat.com"),
 }
 
 HOST_TO_SITE: dict[str, str] = {}

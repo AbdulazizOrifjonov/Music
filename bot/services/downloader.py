@@ -33,6 +33,7 @@ import yt_dlp
 from bot.services.links import check_link
 from bot.services.media import MediaError, extract_audio
 from bot.services.process import ProcessTimeout, run_process
+from bot.services.snapchat import SNAPCHAT_CDN_HOSTS, SnapchatError, SnapchatItem, fetch_snapchat_post
 from bot.services.ydl_pool import YdlPool
 
 logger = logging.getLogger(__name__)
@@ -585,12 +586,28 @@ def _remote_size(url: str) -> int | None:
         return None
 
 
-def _save_url(url: str, target: Path, limit: int) -> None:
-    """Faylni yuklab oladi (limitdan katta bo'lsa to'xtaydi). Xato bo'lsa — DownloadError."""
+_IMAGE_MIME = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+}
+
+
+def _image_ext(content_type: str | None) -> str | None:
+    if not content_type:
+        return None
+    mime = content_type.split(";", 1)[0].strip().lower()
+    return _IMAGE_MIME.get(mime)
+
+
+def _save_cdn_url(url: str, target: Path, limit: int, hosts: tuple[str, ...] = DIRECT_HOSTS) -> str | None:
+    """Faylni yuklab oladi (limitdan katta bo'lsa to'xtaydi) va Content-Type ni qaytaradi. Xato bo'lsa — DownloadError."""
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         with urllib.request.urlopen(request, timeout=30) as resp, target.open("wb") as out:
-            if not _cdn_url(resp.geturl()):
+            if not _cdn_url(resp.geturl(), hosts):
                 raise DownloadError("failed", "unexpected redirect")
             total = 0
             while chunk := resp.read(256 * 1024):
@@ -598,8 +615,15 @@ def _save_url(url: str, target: Path, limit: int) -> None:
                 if total > limit:
                     raise DownloadError("too_big")
                 out.write(chunk)
+            headers = getattr(resp, "headers", None)
+            return headers.get("Content-Type") if headers else None
     except OSError as exc:  # internet xatolari (urllib xatolari ham OSError)
         raise DownloadError(classify_error(str(exc)), str(exc)[-600:]) from None
+
+
+def _save_url(url: str, target: Path, limit: int) -> None:
+    """Faylni yuklab oladi (limitdan katta bo'lsa to'xtaydi). Xato bo'lsa — DownloadError."""
+    _save_cdn_url(url, target, limit, DIRECT_HOSTS)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -1666,6 +1690,8 @@ class Downloader:
         YouTube'da savol berilmaydi: 1080p gacha, limitga sig'adigan eng yaxshi sifat olinadi.
         """
         url = await self.expand(url)
+        if check_link(url).site == "snapchat":
+            return await self._fetch_snapchat(url, workdir)
         if url in self._no_video:  # direct() videosi yo'qligini allaqachon bildi: darhol rasmlar
             self._no_video.discard(url)
             files = await self.gallery(url, workdir, self.cookies_for(url))
@@ -1844,6 +1870,53 @@ class Downloader:
 
         got = await asyncio.gather(*(one(n, kind, u) for n, (kind, u) in enumerate(items, start=1)))
         return [item for item in got if item is not None]
+
+    async def _fetch_snapchat(self, url: str, workdir: Path) -> FetchResult:
+        """Snapchat: sahifadan media manzillarini oladi va workdir ga parallel yuklaydi."""
+        try:
+            post = await asyncio.to_thread(fetch_snapchat_post, url)
+        except SnapchatError as exc:
+            raise DownloadError(exc.kind, exc.detail) from None
+
+        sem = asyncio.Semaphore(4)
+        single = len(post.items) == 1
+        saw_too_big = False
+
+        async def one(n: int, item: SnapchatItem) -> MediaFile | None:
+            nonlocal saw_too_big
+            path = workdir / f"snap-{n:02}.{'mp4' if item.kind == 'video' else 'jpg'}"
+            async with sem:
+                try:
+                    ctype = await asyncio.to_thread(
+                        _save_cdn_url, item.url, path, self.max_bytes, SNAPCHAT_CDN_HOSTS,
+                    )
+                except DownloadError as exc:
+                    if single:
+                        raise
+                    if exc.kind == "too_big":
+                        saw_too_big = True
+                    logger.info("Snapchat fayli yuklanmadi (%s): %s", exc.kind, exc.detail[-120:])
+                    return None
+                if item.kind == "photo":
+                    if ext := _image_ext(ctype):
+                        new_path = path.with_suffix(ext)
+                        if new_path != path:
+                            path.rename(new_path)
+                            path = new_path
+                    return MediaFile(path=path, kind=kind_of(path) or "photo")
+                duration, width, height = item.duration, item.width, item.height
+                if not (duration and width and height):
+                    p_dur, p_w, p_h = await probe_video(path)
+                    duration = duration or p_dur
+                    width = width or p_w
+                    height = height or p_h
+                return MediaFile(path=path, kind="video", duration=duration, width=width, height=height)
+
+        got = await asyncio.gather(*(one(n, item) for n, item in enumerate(post.items, start=1)))
+        files = [item for item in got if item is not None]
+        if not files:
+            raise DownloadError("too_big" if saw_too_big else "failed", "snapchat media download failed")
+        return FetchResult(files=files, title=post.title)
 
     @staticmethod
     def _empty(workdir: Path) -> None:

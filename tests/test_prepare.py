@@ -393,6 +393,8 @@ def test_song_name_from_video_info():
     ("Ummon - Yomg'ir.mp3", "Ummon - Yomg'ir"),
     ("Shahzoda - Ayt (Official Video)", "Shahzoda - Ayt (Official Video)"),
     ("Video by ali_01", None),  # Instagram: hech narsa demaydi
+    ("Spotlight Snap", None),
+    ("Snapchat Story", None),
     ("VID_20240101_1234.mp4", None),  # kamera fayli
     ("IMG_1234", None),
     ("#fyp #viral @someone", None),

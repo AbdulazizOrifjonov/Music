@@ -61,6 +61,7 @@ TITLE_TTL = 30 * 24 * 3600  # soniya: video sarlavhasi (qo'shiq nomi bo'yicha qi
 # Hech narsa demaydigan sarlavhalar: "Video by user", "Reel", kamera fayl nomlari (VID_2024..., IMG_1234).
 _GENERIC_NAME = re.compile(
     r"^(?:(?:video|reel|post|photo|clip|story|audio|voice|tiktok|instagram|facebook|pinterest|youtube)(?:\s+by\b.*)?"
+    r"|(?:snapchat|spotlight)(?:\s+(?:snap|story|spotlight|video|by\b.*))?"
     r"|(?:vid|img|video|audio|voice|rec|aud|mov|pxl)[\s_-]*\d.*)$",
     re.IGNORECASE,
 )

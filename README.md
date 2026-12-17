@@ -391,7 +391,11 @@ SERVER.md           serverga qo'yish yo'riqnomasi
   Serverda (chet eldagi) TikTok ochiq bo'ladi: videolar yt-dlp bilan, rasmli postlar (`/photo/`) yt-dlp
   tanimagani uchun gallery-dl bilan yuklanadi (kutubxonalar kodidan tekshirilgan, haqiqiy sinov serverda).
   Video ostidagi `🎵 Qo'shiqni yuklab olish` TikTok videosidagi qo'shiqni ham topadi.
-- **Snapchat** sinalmagan: sinash uchun topilgan ochiq linklar eskirib qolgan edi.
+- **Snapchat:** ochiq Spotlight, Highlight, Story va qisqa `/t/` (`snapchat.com/t/...`, `t.snapchat.com/...`)
+  havolalarini bot o'zi ochadi (`bot/services/snapchat.py`, `curl_cffi` bilan Next.js App Router sahifasidan
+  `.sc-cdn.net` media manzillarini oladi, chunki `yt-dlp` va `gallery-dl` eski `__NEXT_DATA__` ga tayangan).
+  Snapchat'ning o'zi "This Snap isn't available on web" (404 / `videoNotFound`) degan yopiq yoki faqat ilovada
+  ko'rinadigan snaplar yuklanmaydi (`err_not_found`).
 - **Facebook:** ochiq videolar ishlaydi. Ba'zi videolarni Facebook faqat akkaunt bilan ko'rsatadi.
   Ular yuklanmaydi.
 - Kesh `data/bot.db` bazasida turadi. Fayllarning o'zi kompyuterda saqlanmaydi, faqat Telegram'dagi
